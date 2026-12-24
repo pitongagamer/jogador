@@ -863,3 +863,11 @@ footer {
     gap: 8px;
   }
 }
+
+.authError {
+  color: #92342b;
+  padding: 12px;
+  background: #fff1ed;
+  border-radius: 10px;
+  border: 1px solid #f4c2b7;
+}
