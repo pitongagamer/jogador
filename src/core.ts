@@ -99,7 +99,7 @@ export async function upload(file: File, id: string, room = "", video = false) {
   return path;
 }
 export const tables = [
-  "athletes",
+  "player_directory",
   "team_members",
   "teams",
   "team_challenges",
@@ -122,7 +122,12 @@ export async function loadAll(uid: string) {
     }),
   );
   return {
-    ...Object.fromEntries(entries),
+    ...Object.fromEntries(
+      entries.map(([key, value]) => [
+        key === "player_directory" ? "athletes" : key,
+        value,
+      ]),
+    ),
     plan: uid ? await read(db.rpc("my_plan")) : "FREE",
   };
 }

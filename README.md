@@ -25,3 +25,13 @@ Para homologar, use duas contas de e-mail controladas em ambiente separado. Comp
 Após o esquema inicial, aplicar supabase/002_clubes.sql uma vez. O acesso é controlado por my_plan e conferido em cada criação de time. Para cadastrar administradores, o operador do banco deve inserir em jogador.administrators apenas o UUID verificado da conta. Trocar o username não transfere o acesso. O ADM pode visualizar o painel dos times e criar um time sem pagamento. As permissões de edição e mensagens continuam restritas à equipe. A data de contrato é informativa, sem desligamento automático. Cada vínculo tem uma avaliação atual do clube, com cinco critérios de mesmo peso.
 
 Em produção, configurar MP_ACCESS_TOKEN (Mercado Pago) e SUPABASE_SECRET_KEY (Supabase do Jogador) como segredos restritos a Functions na Netlify e publicar novamente. Não incluir chaves privadas no código, no cliente ou em variáveis VITE_. A função pro cria uma preferência de R$ 19,99, sem recorrência. A notificação é apenas um aviso para consultar o pagamento na API do Mercado Pago. O retorno do navegador não libera benefícios. Validar o recebimento das notificações, as formas de pagamento habilitadas na conta e a conciliação de estornos antes da divulgação. Se mudar o domínio, atualizar a origem na função e o Site URL do Auth.
+
+## 6. Atualização social (homologação)
+
+A versão requer as migrações `supabase/003_social.sql` e `supabase/004_team_social.sql`, na ordem, depois de 002. Não execute novamente uma migração já aplicada. Faça backup e teste primeiro em banco separado. Sem essas migrações a interface nova não está pronta para produção.
+
+Na mesma conta, capitães alternam entre seu perfil pessoal e o do clube no cabeçalho. As publicações do time têm autoria própria; os torcedores seguem clubes independentemente de seguir atletas. Encontre atletas livres em Explorar, filtre pelo cachê, envie propostas no perfil e gerencie em Propostas. O cachê em R$ é separado do valor virtual J$ e do plano Pro; pagamentos são acordados entre as partes.
+
+No editor, escolha até cinco mídias, filtro, enquadramento, texto de sobreposição e trilha de arquivo próprio ou autorizado. A trilha é reproduzida por controle separado, não incorporada ao vídeo. Edição preserva a autoria. Use Enviar a alguém para compartilhar publicações numa conversa privada. Não há catálogo musical nem API externa paga. Limites de armazenamento e hospedagem continuam aplicáveis.
+
+Antes de publicação: testar em duas contas de homologação (capitão e atleta), trocar de perfil, editar próprio post, tentar alterar de conta sem permissão, enviar e abrir publicação em conversa, aceitar e recusar proposta, conferir valores, seguir clube, testar editor no desktop e no telefone.

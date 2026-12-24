@@ -863,3 +863,115 @@ footer {
     gap: 8px;
   }
 }
+
+/* Social composer and account switch */
+.profileSwitcher {
+  max-width: 145px;
+  font-size: 12px;
+  padding: 7px;
+  min-width: 85px;
+}
+.uploadBox {
+  border: 2px dashed #cbd7d0;
+  border-radius: 16px;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  padding: 22px;
+  background: #f6faf7;
+  text-align: center;
+}
+.uploadBox input {
+  max-width: 100%;
+}
+.uploadBox svg {
+  width: 34px;
+  height: 34px;
+}
+.editorPreview {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
+.mediaCanvas {
+  position: relative;
+  overflow: hidden;
+  background: #111;
+  border-radius: 12px;
+}
+.mediaCanvas img,
+.mediaCanvas video {
+  display: block;
+  width: 100%;
+  max-height: 560px;
+  object-fit: contain;
+}
+.mediaOverlay {
+  position: absolute;
+  bottom: 12%;
+  left: 5%;
+  right: 5%;
+  padding: 8px;
+  background: #0009;
+  color: white;
+  border-radius: 8px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+  pointer-events: none;
+}
+audio {
+  width: 100%;
+  max-width: 100%;
+}
+.marketFilters {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.marketFilters label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sharedPost {
+  display: block;
+  border-radius: 8px;
+  padding: 12px;
+  background: #e5f0eb;
+  color: #14201b;
+}
+@media (max-width: 575px) {
+  header .profileSwitcher {
+    max-width: 90px;
+  }
+  .editorPreview {
+    grid-template-columns: 1fr;
+  }
+  .profileSwitcher {
+    padding: 4px;
+  }
+}
+
+.mediaCanvas.format-square {
+  aspect-ratio: 1;
+}
+.mediaCanvas.format-portrait {
+  aspect-ratio: 4/5;
+}
+.mediaCanvas.format-wide {
+  aspect-ratio: 16/9;
+}
+.mediaCanvas:not(.format-original) > div {
+  height: 100%;
+}
+.mediaCanvas.format-square img,
+.mediaCanvas.format-square video,
+.mediaCanvas.format-portrait img,
+.mediaCanvas.format-portrait video,
+.mediaCanvas.format-wide img,
+.mediaCanvas.format-wide video {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+}

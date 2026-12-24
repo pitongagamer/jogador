@@ -66,6 +66,15 @@ const C = createContext<Row>({});
 const ctx = () => useContext(C);
 const find = (list: Row[], id: string) => list?.find((x) => x.id === id);
 const options = (xs: string[]) => xs.map((x) => <option key={x}>{x}</option>);
+const feeLabel = (x: number | null | undefined) =>
+  x == null
+    ? "Valor a combinar"
+    : x === 0
+      ? "Joga gratuitamente"
+      : (x / 100).toLocaleString("pt-BR", {
+          style: "currency",
+          currency: "BRL",
+        }) + " por jogo";
 const money = (x: number) => "J$ " + Number(x).toLocaleString("pt-BR");
 const when = (s: string) => new Date(s).toLocaleDateString("pt-BR");
 const navigate = (e: any) => {
@@ -101,7 +110,8 @@ function App() {
     [revision, rev] = state(0),
     [msg, tell] = state(""),
     [busy, setBusy] = state(false),
-    [fault, fail] = state(false);
+    [fault, fail] = state(false),
+    [publisher, setPublisher] = state("");
   const uid = session?.user.id || "",
     refresh = () => rev((x) => x + 1);
   function report(e: any) {
@@ -212,6 +222,16 @@ function App() {
       !!id &&
       (team(id)?.owner_id === uid ||
         members(id).some((x: Row) => x.player === uid && x.role === "Capitão"));
+  const teamProfile = publisher && cap(publisher) ? team(publisher) : undefined;
+  const activeProfile = teamProfile || me;
+  effect(() => {
+    setPublisher("");
+  }, [uid]);
+  const switchProfile = (id: string) => {
+    setPublisher(id);
+    if (id) go("/times/" + team(id)?.slug);
+    else if (me) go(href(me));
+  };
   const versus = (h: Row) => team(h.home)?.name + " × " + team(h.away)?.name;
   const requireUser = () => {
     if (!me) go("/entrar");
@@ -237,6 +257,9 @@ function App() {
     tell,
     revision,
     requireUser,
+    teamProfile,
+    activeProfile,
+    switchProfile,
   };
   const links = [
     ["", "Início", Home],
@@ -244,6 +267,7 @@ function App() {
     ["times", "Times", Shield],
     ["desafios", "Jogos", CalendarDays],
     ["mensagens", "Mensagens", MessagesSquare],
+    ["propostas", "Propostas", Trophy],
     ["salvos", "Salvos", Bookmark],
   ];
   const guest =
@@ -290,6 +314,8 @@ function App() {
     <Games />
   ) : page === "mensagens" ? (
     <Inbox />
+  ) : page === "propostas" ? (
+    <Offers />
   ) : page === "avisos" ? (
     <Notices />
   ) : (
@@ -314,9 +340,28 @@ function App() {
                     <Bell />
                     {data.notifications?.some((x: Row) => !x.seen) && <i />}
                   </a>
-                  <a href={href(me)}>
-                    <Avatar p={me} />
+                  <a
+                    href={teamProfile ? "/times/" + teamProfile.slug : href(me)}
+                  >
+                    <Avatar p={activeProfile} />
                   </a>
+                  {data.teams?.some((t: Row) => cap(t.id)) && (
+                    <select
+                      className="profileSwitcher"
+                      aria-label="Alternar perfil"
+                      value={teamProfile?.id || ""}
+                      onChange={(e) => switchProfile(e.target.value)}
+                    >
+                      <option value="">Meu perfil</option>
+                      {data.teams
+                        .filter((t: Row) => cap(t.id))
+                        .map((t: Row) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                    </select>
+                  )}
                 </>
               ) : (
                 <>
@@ -360,6 +405,11 @@ function App() {
                   <UserRound />
                   Meu perfil
                 </a>
+                {teamProfile && (
+                  <a href={"/painel/" + teamProfile.slug}>
+                    <Shield /> Gestão do time
+                  </a>
+                )}
                 <button onClick={() => run(() => read(db.auth.signOut()))}>
                   <LogOut /> Sair
                 </button>
@@ -370,10 +420,16 @@ function App() {
           <aside>
             {me ? (
               <section>
-                <Person p={me} />
-                <AthleteInfo p={me} compact />
-                <h2>{money(me.worth)}</h2>
-                <a href={href(me)}>Ver ficha completa ↗</a>
+                <Person p={activeProfile} />
+                {teamProfile ? (
+                  <a href={"/painel/" + teamProfile.slug}>Gerenciar time ↗</a>
+                ) : (
+                  <>
+                    <AthleteInfo p={me} compact />
+                    <h2>{money(me.worth)}</h2>
+                    <a href={href(me)}>Ver ficha completa ↗</a>
+                  </>
+                )}
               </section>
             ) : (
               <section className="join">
@@ -600,6 +656,9 @@ function LocationFields({ p }: any) {
 function Onboarding() {
   const { uid, run, me = {}, refresh } = ctx();
   const output = React.useRef<Crop>(async () => undefined);
+  const [feeMode, setFeeMode] = state(
+    me.fee_cents == null ? "negotiable" : me.fee_cents === 0 ? "free" : "paid",
+  );
   const [preferred, prefer] = state(
     positions.includes(me.pos) ? me.pos : positions[0],
   );
@@ -626,6 +685,12 @@ function Onboarding() {
                 id: uid,
                 photo,
                 secondary: sec.filter((x) => x !== f.pos),
+                fee_cents:
+                  feeMode === "free"
+                    ? 0
+                    : feeMode === "paid"
+                      ? Math.round(Number(f.fee) * 100)
+                      : null,
               }),
             );
             refresh();
@@ -728,6 +793,25 @@ function Onboarding() {
           items={["Disponível", "Buscando time", "Indisponível"]}
           v={me.availability}
         />
+        <label>
+          Cachê por partida
+          <select value={feeMode} onChange={(e) => setFeeMode(e.target.value)}>
+            <option value="negotiable">Valor a combinar</option>
+            <option value="free">Jogo gratuitamente</option>
+            <option value="paid">Jogo mediante pagamento</option>
+          </select>
+        </label>
+        {feeMode === "paid" && (
+          <Field
+            name="fee"
+            label="Valor por partida (R$)"
+            type="number"
+            min={0.01}
+            max={999999.99}
+            step={0.01}
+            v={me.fee_cents ? me.fee_cents / 100 : undefined}
+          />
+        )}
         <Submit>Salvar perfil</Submit>
       </form>
       <button onClick={() => db.auth.signOut()}>Sair</button>
@@ -794,14 +878,26 @@ function Hero() {
   );
 }
 function Explore({ clubs = false }) {
-  const { athletes, teams, plan, mine } = ctx(),
+  const { athletes, teams, plan, mine, current } = ctx(),
     [q, set] = state(""),
-    [isTeam, choose] = state(clubs);
-  const list = (isTeam ? teams : athletes).filter((x: Row) =>
-    [x.name, x.username, x.sport, x.city, x.pos, ...(x.secondary || [])]
-      .join(" ")
-      .toLowerCase()
-      .includes(q.toLowerCase()),
+    [isTeam, choose] = state(clubs),
+    [available, setAvailable] = state(false),
+    [feeFilter, setFeeFilter] = state("");
+  const list = (isTeam ? teams : athletes).filter(
+    (x: Row) =>
+      [x.name, x.username, x.sport, x.city, x.pos, ...(x.secondary || [])]
+        .join(" ")
+        .toLowerCase()
+        .includes(q.toLowerCase()) &&
+      (isTeam ||
+        ((!available ||
+          (!current(x.id) && x.availability !== "Indisponível")) &&
+          (!feeFilter ||
+            (feeFilter === "free"
+              ? x.fee_cents === 0
+              : feeFilter === "paid"
+                ? x.fee_cents > 0
+                : x.fee_cents == null)))),
   );
   return (
     <>
@@ -825,12 +921,39 @@ function Explore({ clubs = false }) {
         </button>
         <a href="/desafios">Jogos</a>
       </div>
+      {!isTeam && (
+        <div className="row marketFilters">
+          <label>
+            <input
+              type="checkbox"
+              checked={available}
+              onChange={(e) => setAvailable(e.target.checked)}
+            />{" "}
+            Apenas disponíveis
+          </label>
+          <select
+            aria-label="Filtrar cachê"
+            value={feeFilter}
+            onChange={(e) => setFeeFilter(e.target.value)}
+          >
+            <option value="">Todos os valores</option>
+            <option value="free">Gratuitos</option>
+            <option value="paid">Com cachê</option>
+            <option value="negotiable">A combinar</option>
+          </select>
+        </div>
+      )}
       {list.length ? (
         <section>
           {list.map((p: Row) => (
             <div className="spread line" key={p.id}>
               <Person p={p} />
-              {!isTeam && <FollowButton p={p} />}
+              {!isTeam && (
+                <div>
+                  <small>{feeLabel(p.fee_cents)}</small>
+                  <FollowButton p={p} />
+                </div>
+              )}
             </div>
           ))}
         </section>
@@ -908,88 +1031,397 @@ function Media({ p, mini = false }: any) {
     />
   );
 }
+const filters: Record<string, string> = {
+  Original: "none",
+  Vibrante: "saturate(1.5) contrast(1.08)",
+  Cinema: "contrast(1.2) sepia(.2)",
+  "P&B": "grayscale(1)",
+  Quente: "sepia(.3) saturate(1.2)",
+};
 function PostForm() {
   const c = ctx(),
-    [file, select] = state<File>(),
-    [url, set] = state("");
+    id = c.sub;
+  const existing = useRows(id || "new", async () =>
+    id
+      ? (await read(db.from("posts").select("*").eq("id", id).maybeSingle())) ||
+        {}
+      : {},
+  );
+  if (id && existing === null) return <Loading />;
+  if (
+    id &&
+    (!existing?.id ||
+      !(existing.publisher
+        ? c.cap(existing.publisher)
+        : existing.actor === c.uid))
+  )
+    return <Empty title="Publicação indisponível para edição" />;
+  return <PostEditor key={id || "new"} previous={id ? existing : undefined} />;
+}
+function PostEditor({ previous }: { previous?: Row }) {
+  const c = ctx();
+  const [files, setFiles] = state<File[]>([]),
+    [urls, setUrls] = state<string[]>([]),
+    [author, setAuthor] = state(
+      previous ? previous.publisher || "" : c.teamProfile?.id || "",
+    ),
+    [filter, setFilter] = state(previous?.design?.filter || "Original"),
+    [text, setText] = state(previous?.design?.text || ""),
+    [ratio, setRatio] = state(previous?.design?.ratio || "original"),
+    [track, setTrack] = state<File>(),
+    [trackUrl, setTrackUrl] = state(""),
+    [keepTrack, setKeepTrack] = state(!!previous?.soundtrack);
   effect(() => {
-    if (!file) return;
-    let src = URL.createObjectURL(file);
-    set(src);
-    return () => URL.revokeObjectURL(src);
-  }, [file]);
+    const u = files.map((f) => URL.createObjectURL(f));
+    setUrls(u);
+    return () => u.forEach(URL.revokeObjectURL);
+  }, [files]);
+  effect(() => {
+    if (!track) {
+      setTrackUrl("");
+      return;
+    }
+    const u = URL.createObjectURL(track);
+    setTrackUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [track]);
   const games = c.matches.flatMap((m: Row) => {
-    let h = find(c.team_challenges, m.challenge)!;
-    return [h.home, h.away].includes(c.mine)
+    const h = find(c.team_challenges, m.challenge);
+    return h && [h.home, h.away].includes(c.mine)
       ? [{ id: m.id, name: c.versus(h) + " · " + when(h.starts) }]
       : [];
   });
+  const club = c.team(author);
+  const current = previous
+    ? [
+        { media: previous.media, video: previous.video },
+        ...(previous.slides || []),
+      ]
+    : [];
+  const setSelection = (list: FileList | null) => {
+    if (!list) return;
+    if (list.length > 5) {
+      c.tell("Selecione até cinco mídias.");
+      return;
+    }
+    setFiles(Array.from(list));
+  };
   return (
     <section>
-      <h1>Publicar lance</h1>
+      <h1>{previous ? "Editar publicação" : "Nova publicação"}</h1>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          const { file, caption, team, game, sport, pos } = form(e);
+          const d = form(e);
           c.run(async () => {
-            const media = await upload(file, c.uid, "", true);
-            await read(
-              db.from("posts").insert({
-                actor: c.uid,
-                media,
-                video: file.type.startsWith("video"),
-                caption,
-                team: team || null,
-                game: game || null,
-                sport,
-                pos,
-              }),
-            );
-            go("/");
+            if (!previous && !files.length)
+              throw Error("Adicione uma foto ou vídeo.");
+            if (author && !c.cap(author))
+              throw Error("Você não administra este time.");
+            const items = files.length
+              ? await Promise.all(
+                  files.map(async (f) => ({
+                    media: await upload(f, c.uid, "", true),
+                    video: f.type.startsWith("video"),
+                  })),
+                )
+              : current;
+            let soundtrack = keepTrack ? previous?.soundtrack : null;
+            if (track) {
+              if (!d.rights)
+                throw Error(
+                  "Confirme que você tem autorização para usar a faixa.",
+                );
+              if (
+                track.size > 12 * 1048576 ||
+                ![
+                  "audio/mpeg",
+                  "audio/mp4",
+                  "audio/ogg",
+                  "audio/wav",
+                  "audio/x-wav",
+                  "audio/webm",
+                  "audio/aac",
+                ].includes(track.type)
+              )
+                throw Error("Áudio incompatível ou maior que 12 MB.");
+              soundtrack =
+                c.uid +
+                "/" +
+                crypto.randomUUID() +
+                "." +
+                (track.name.split(".").pop() || "audio").replace(
+                  /[^a-z0-9]/gi,
+                  "",
+                );
+              await read(db.storage.from("tracks").upload(soundtrack, track));
+            }
+            const payload = {
+              media: items[0].media,
+              video: items[0].video,
+              slides: items.slice(1),
+              caption: d.caption,
+              design: { filter, text, ratio },
+              soundtrack,
+              team:
+                author ||
+                (d.team === undefined ? previous?.team : d.team) ||
+                null,
+              game: (d.game === undefined ? previous?.game : d.game) || null,
+            };
+            if (previous)
+              await read(
+                db
+                  .from("posts")
+                  .update(payload)
+                  .eq("id", previous.id)
+                  .select("id")
+                  .single(),
+              );
+            else
+              await read(
+                db.from("posts").insert({
+                  ...payload,
+                  actor: c.uid,
+                  publisher: author || null,
+                }),
+              );
+            c.tell(previous ? "Publicação atualizada" : "Publicado!");
+            go(previous ? "/post/" + previous.id : "/");
           });
         }}
       >
-        <Field
-          name="file"
-          label="Foto ou vídeo · até 40 MB e 90 s"
-          type="file"
-          accept={imageTypes + ",video/mp4,video/webm"}
-          onChange={(e: any) => select(e.target.files[0])}
-        />
-        {url &&
-          (file?.type.startsWith("video") ? (
-            <video controls src={url} />
-          ) : (
-            <img src={url} alt="Prévia" />
+        <label>
+          Publicar como
+          <select
+            value={author}
+            disabled={!!previous}
+            onChange={(e) => setAuthor(e.target.value)}
+          >
+            <option value="">{c.me.name} · perfil pessoal</option>
+            {c.teams
+              .filter((t: Row) => c.cap(t.id))
+              .map((t: Row) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} · time
+                </option>
+              ))}
+          </select>
+        </label>
+        <label className="uploadBox">
+          <ImagePlus />{" "}
+          {previous
+            ? "Substituir mídias (opcional)"
+            : "Adicionar fotos ou vídeos"}
+          <small>Até 5 arquivos · vídeos de até 90 s</small>
+          <input
+            type="file"
+            multiple
+            accept={imageTypes + ",video/mp4,video/webm"}
+            onChange={(e) => setSelection(e.target.files)}
+          />
+        </label>
+        <div className="editorPreview">
+          {(files.length
+            ? files.map((f, i) => ({
+                src: urls[i],
+                video: f.type.startsWith("video"),
+              }))
+            : current.map((x: Row) => ({ src: pic(x.media), video: x.video }))
+          ).map((x, i) => (
+            <div className={"mediaCanvas format-" + ratio} key={i}>
+              {x.video ? (
+                <video
+                  controls
+                  src={x.src}
+                  style={{ filter: filters[filter] || "none" }}
+                />
+              ) : (
+                <img
+                  src={x.src}
+                  alt={"Prévia " + (i + 1)}
+                  style={{ filter: filters[filter] || "none" }}
+                />
+              )}
+              {text && <span className="mediaOverlay">{text}</span>}
+            </div>
           ))}
+        </div>
+        {files.length > 0 && (
+          <button className="btn" type="button" onClick={() => setFiles([])}>
+            Limpar seleção
+          </button>
+        )}
+        <label>
+          Enquadramento
+          <select value={ratio} onChange={(e) => setRatio(e.target.value)}>
+            <option value="original">Original</option>
+            <option value="square">Quadrado 1:1</option>
+            <option value="portrait">Retrato 4:5</option>
+            <option value="wide">Paisagem 16:9</option>
+          </select>
+        </label>
+        <label>
+          Filtro
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            {options(Object.keys(filters))}
+          </select>
+        </label>
+        <label>
+          Texto sobre a mídia
+          <input
+            value={text}
+            maxLength={120}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Ex.: Golaço no último minuto"
+          />
+        </label>
+        <label>
+          Trilha sonora (opcional)
+          <input
+            type="file"
+            accept="audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/x-wav,audio/webm,audio/aac"
+            onChange={(e) => setTrack(e.target.files?.[0])}
+          />
+        </label>
+        {track && (
+          <>
+            <label className="row">
+              <input type="checkbox" name="rights" required /> Tenho os direitos
+              ou autorização para publicar esta faixa.
+            </label>
+            {trackUrl && <audio controls src={trackUrl} />}
+            <button type="button" onClick={() => setTrack(undefined)}>
+              Remover nova trilha
+            </button>
+          </>
+        )}
+        {previous?.soundtrack && !track && (
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={keepTrack}
+              onChange={(e) => setKeepTrack(e.target.checked)}
+            />{" "}
+            Manter trilha atual
+          </label>
+        )}
         <textarea
           name="caption"
-          placeholder="Conte a história desse lance…"
+          defaultValue={previous?.caption || ""}
+          placeholder="Escreva uma legenda…"
           maxLength={2000}
         />
-        <div className="grid">
-          <Field
-            name="sport"
-            label="Modalidade"
-            items={sports}
-            v={c.me.sport}
-          />
-          <Field name="pos" label="Posição" items={positions} v={c.me.pos} />
-        </div>
-        {c.mine && (
+        {!club && c.mine && (
           <Field
             name="team"
             label="Marcar time"
             items={[c.team(c.mine)]}
+            v={previous?.team || ""}
             optional
           />
         )}
         {games.length > 0 && (
-          <Field name="game" label="Partida" items={games} optional />
+          <Field
+            name="game"
+            label="Partida"
+            items={games}
+            v={previous?.game || ""}
+            optional
+          />
         )}
-        <Submit>Publicar</Submit>
+        <Submit>{previous ? "Salvar alterações" : "Publicar"}</Submit>
       </form>
     </section>
+  );
+}
+function PostMedia({ p }: { p: Row }) {
+  const [index, setIndex] = state(0);
+  const items = [{ media: p.media, video: p.video }, ...(p.slides || [])];
+  const item = items[Math.min(index, items.length - 1)];
+  return (
+    <>
+      <div className={"mediaCanvas format-" + (p.design?.ratio || "original")}>
+        <div style={{ filter: filters[p.design?.filter] || "none" }}>
+          <Media p={{ ...p, ...item }} />
+        </div>
+        {p.design?.text && (
+          <span className="mediaOverlay">{p.design.text}</span>
+        )}
+      </div>
+      {items.length > 1 && (
+        <div className="spread">
+          <button disabled={!index} onClick={() => setIndex((i) => i - 1)}>
+            ← Anterior
+          </button>
+          <small>
+            {index + 1} / {items.length}
+          </small>
+          <button
+            disabled={index >= items.length - 1}
+            onClick={() => setIndex((i) => i + 1)}
+          >
+            Próximo →
+          </button>
+        </div>
+      )}
+      {p.soundtrack && (
+        <div>
+          <small>♫ Trilha da publicação</small>
+          <audio
+            controls
+            preload="none"
+            src={
+              db.storage.from("tracks").getPublicUrl(p.soundtrack).data
+                .publicUrl
+            }
+          />
+        </div>
+      )}
+    </>
+  );
+}
+function SendPost({ post }: { post: Row }) {
+  const c = ctx(),
+    [query, setQuery] = state("");
+  const recipients = c.athletes
+    .filter(
+      (x: Row) =>
+        x.id !== c.uid &&
+        (x.name + " " + x.username).toLowerCase().includes(query.toLowerCase()),
+    )
+    .slice(0, 20);
+  return (
+    <details>
+      <summary>Enviar a alguém</summary>
+      <input
+        placeholder="Buscar atleta"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {recipients.map((x: Row) => (
+        <div className="spread line" key={x.id}>
+          <Person p={x} />
+          <button
+            className="btn"
+            disabled={c.busy}
+            onClick={() =>
+              c.run(async () => {
+                const room = await rpc("dm", { player: x.id });
+                await read(
+                  db
+                    .from("messages")
+                    .insert({ actor: c.uid, room, body: "/post/" + post.id }),
+                );
+                c.tell("Publicação enviada para " + x.name);
+              })
+            }
+          >
+            Enviar
+          </button>
+        </div>
+      ))}
+    </details>
   );
 }
 function MediaFeed({ post: p }: any) {
@@ -1004,10 +1436,38 @@ function MediaFeed({ post: p }: any) {
   return (
     <section className="post">
       <div className="spread">
-        <Person p={c.player(p.actor)} />
-        <small>{date(p.created)}</small>
+        <Person p={p.publisher ? c.team(p.publisher) : c.player(p.actor)} />
+        <small>
+          {date(p.created)} {p.edited_at ? "· Editado" : ""}
+        </small>
       </div>
-      <Media p={p} />
+      <PostMedia p={p} />
+      {(p.publisher ? c.cap(p.publisher) : p.actor === c.uid) && (
+        <div className="row">
+          <a className="btn" href={"/postar/" + p.id}>
+            Editar
+          </a>
+          <button
+            className="btn"
+            onClick={() =>
+              confirm("Excluir esta publicação?") &&
+              c.run(async () => {
+                await read(
+                  db
+                    .from("posts")
+                    .delete()
+                    .eq("id", p.id)
+                    .select("id")
+                    .single(),
+                );
+                if (c.page === "post") go("/");
+              })
+            }
+          >
+            Excluir
+          </button>
+        </div>
+      )}
       <div className="row tools">
         <button
           aria-label="Curtir"
@@ -1044,9 +1504,14 @@ function MediaFeed({ post: p }: any) {
           <Bookmark fill={saved ? "currentColor" : "none"} />
         </button>
       </div>
+      {c.me && <SendPost post={p} />}
       <p>{p.caption}</p>
       <small>
-        {p.sport} · {p.pos}{" "}
+        {p.sport && p.pos && (
+          <>
+            {p.sport} · {p.pos}{" "}
+          </>
+        )}
         {p.team && (
           <a href={"/times/" + c.team(p.team)?.slug}>{c.team(p.team)?.name}</a>
         )}{" "}
@@ -1114,8 +1579,25 @@ function Feed() {
         const ids = saved
           ? c.saves?.map((x: Row) => x.post)
           : c.follows?.map((x: Row) => x.target);
-        if (!ids?.length) return [];
-        q = q.in(saved ? "id" : "actor", ids);
+        if (saved) {
+          if (!ids?.length) return [];
+          q = q.in("id", ids);
+        } else {
+          const clubs = await read(
+            db.from("team_follows").select("team").eq("actor", c.uid),
+          );
+          const conditions: string[] = [];
+          if (ids?.length)
+            conditions.push(
+              "and(publisher.is.null,actor.in.(" + ids.join(",") + "))",
+            );
+          if (clubs?.length)
+            conditions.push(
+              "publisher.in.(" + clubs.map((x: Row) => x.team).join(",") + ")",
+            );
+          if (!conditions.length) return [];
+          q = q.or(conditions.join(","));
+        }
       }
       return read(q);
     },
@@ -1126,15 +1608,21 @@ function Feed() {
       {c.me && !saved && !one && (
         <section className="mobilecard">
           <div className="spread">
-            <Person p={c.me} />
-            <span className="grade">{rating(c.current(c.uid))}</span>
+            <Person p={c.activeProfile} />
+            {!c.teamProfile && (
+              <span className="grade">{rating(c.current(c.uid))}</span>
+            )}
           </div>
           <div className="spread">
             <a href="/painel" className="row">
               <Shield size={17} />
               {c.team(c.mine)?.name || "Sem time"}
             </a>
-            <a href={href(c.me)}>Ficha completa ↗</a>
+            <a
+              href={c.teamProfile ? "/times/" + c.teamProfile.slug : href(c.me)}
+            >
+              Ver perfil ↗
+            </a>
           </div>
         </section>
       )}
@@ -1159,8 +1647,8 @@ function Feed() {
           </div>
           {c.me && (
             <a href="/postar" className="composer row">
-              <Avatar p={c.me} />
-              Compartilhe um lance…
+              <Avatar p={c.activeProfile} />
+              Compartilhe uma publicação…
               <ImagePlus />
             </a>
           )}
@@ -1238,6 +1726,10 @@ function PlayerTransfermarktHeader({ p }: any) {
         <span>{p.availability}</span>
       </div>
       <AthleteInfo p={p} />
+      <div className="fact">
+        <b>Cachê por partida</b>
+        <span>{feeLabel(p.fee_cents)}</span>
+      </div>
       <div className="row">
         {p.id === c.uid ? (
           <>
@@ -1270,6 +1762,13 @@ function PlayerTransfermarktHeader({ p }: any) {
           </>
         )}
       </div>
+      {p.id !== c.uid &&
+        c.cap(c.mine) &&
+        !c.current(p.id) &&
+        p.availability !== "Indisponível" &&
+        !c.invitations?.some(
+          (x: Row) => x.team === c.mine && x.player === p.id,
+        ) && <OfferForm teamId={c.mine} athletes={[p]} />}
     </section>
   );
 }
@@ -1369,6 +1868,7 @@ function Player() {
               .from("posts")
               .select("*")
               .eq("actor", p.id)
+              .is("publisher", null)
               .order("created", { ascending: false }),
           ),
           read(
@@ -1641,6 +2141,7 @@ function Team() {
             </b>
           </div>
         </div>
+        <TeamFollow id={t.id} />
         <RoomLink type="team" id={t.id} />
         {(c.mine === t.id || c.plan === "ADM") && (
           <a className="btn green" href={"/painel/" + t.slug}>
@@ -1656,10 +2157,15 @@ function Team() {
           (x: Row) => x.team === t.id && x.player === c.uid,
         ) &&
           !c.mine && (
-            <button className="btn green" onClick={() => change("join")}>
-              Aceitar convite
-            </button>
+            <a className="btn green" href="/propostas">
+              Ver proposta recebida
+            </a>
           )}
+        {admin && (
+          <button className="btn" onClick={() => c.switchProfile(t.id)}>
+            Usar perfil do time
+          </button>
+        )}
         {c.mine !== t.id &&
           c.cap(c.mine) &&
           c.team(c.mine)?.sport === t.sport && <ChallengeTeamModal t={t} />}
@@ -1671,22 +2177,12 @@ function Team() {
             <TeamForm t={t} />
           </details>
           {others.length > 0 ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                change("invite", form(e).player);
-              }}
-            >
-              <Field
-                label="Convidar atleta livre"
-                name="player"
-                items={others.map((x: Row) => ({
-                  ...x,
-                  name: "@" + x.username,
-                }))}
-              />
-              <Submit>Convidar</Submit>
-            </form>
+            <OfferForm
+              teamId={t.id}
+              athletes={others.filter(
+                (x: Row) => x.availability !== "Indisponível",
+              )}
+            />
           ) : (
             <p>Nenhum atleta livre para convidar.</p>
           )}
@@ -1722,6 +2218,7 @@ function Team() {
           </div>
         ))}
       </section>
+      <TeamGallery id={t.id} />
       <Games teamId={t.id} />
     </>
   );
@@ -2092,7 +2589,15 @@ function Inbox() {
           <div className={"bubble " + (self ? "self" : "")} key={x.id}>
             {!self && <b>{c.player(x.actor)?.name}</b>}
             {x.media && <PrivateImage path={x.media} />}
-            <div>{x.body}</div>
+            <div>
+              {/^\/post\/[0-9a-f-]{36}$/.test(x.body || "") ? (
+                <a className="sharedPost" href={x.body}>
+                  🖼 Ver publicação compartilhada ↗
+                </a>
+              ) : (
+                x.body
+              )}
+            </div>
             <small>
               {date(x.created)}{" "}
               {self &&
@@ -2390,7 +2895,11 @@ function ClubMenu() {
     adm = c.plan === "ADM",
     mine = c.team(c.mine),
     [tab, choose] = state("Elenco");
-  const t = adm && c.sub ? c.teams.find((x: Row) => x.slug === c.sub) : mine;
+  const t = c.sub
+    ? c.teams.find(
+        (x: Row) => x.slug === c.sub && (adm || c.cap(x.id) || x.id === c.mine),
+      )
+    : c.teamProfile || mine;
   if (!adm && !t && c.plan === "FREE") return <Pro />;
   return (
     <>
@@ -2495,5 +3004,185 @@ function ClubMenu() {
         </section>
       )}
     </>
+  );
+}
+
+function OfferForm({ teamId, athletes }: { teamId: string; athletes: Row[] }) {
+  const c = ctx();
+  const [selected, select] = state(athletes[0]?.id || "");
+  const p = athletes.find((x) => x.id === selected);
+  if (!athletes.length) return <p>Nenhum atleta disponível.</p>;
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const d = form(e);
+        if (!p) return;
+        c.run(async () => {
+          await rpc("invite", {
+            team: teamId,
+            player: p.id,
+            fee: p.fee_cents ?? null,
+            until: d.until,
+            terms: d.terms,
+          });
+          c.tell("Proposta enviada");
+        });
+      }}
+    >
+      <h3>Propor contratação</h3>
+      <label>
+        Atleta
+        <select
+          required
+          value={selected}
+          onChange={(e) => select(e.target.value)}
+        >
+          {athletes.map((x) => (
+            <option key={x.id} value={x.id}>
+              @{x.username}
+            </option>
+          ))}
+        </select>
+      </label>
+      <b>{feeLabel(p?.fee_cents)}</b>
+      <Field
+        name="until"
+        label="Contrato até"
+        type="date"
+        min={new Intl.DateTimeFormat("sv-SE", {
+          timeZone: "America/Sao_Paulo",
+        }).format(new Date())}
+      />
+      <textarea
+        name="terms"
+        maxLength={500}
+        placeholder="Condições, jogos e pagamento combinado"
+      />
+      <small>O pagamento é combinado diretamente entre atleta e time.</small>
+      <Submit>Enviar proposta</Submit>
+    </form>
+  );
+}
+function Offers() {
+  const c = ctx();
+  return (
+    <>
+      <h1>Propostas</h1>
+      {!(c.invitations || []).length && (
+        <Empty title="Nenhuma proposta no momento" />
+      )}
+      {(c.invitations || []).map((x: Row) => {
+        const received = x.player === c.uid;
+        return (
+          <section key={x.team + x.player}>
+            <Person p={received ? c.team(x.team) : c.player(x.player)} />
+            <p>
+              <strong>{feeLabel(x.fee_cents)}</strong>
+            </p>
+            {x.offered_until && (
+              <p>
+                Contrato até {x.offered_until.split("-").reverse().join("/")}
+              </p>
+            )}
+            {x.terms && <p>{x.terms}</p>}
+            <div className="row">
+              {received ? (
+                <>
+                  <button
+                    className="btn green"
+                    disabled={!!c.mine || c.busy}
+                    onClick={() => c.run(() => rpc("join", { team: x.team }))}
+                  >
+                    Aceitar proposta
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={() =>
+                      c.run(() => rpc("decline", { team: x.team }))
+                    }
+                  >
+                    Recusar
+                  </button>
+                </>
+              ) : (
+                <button
+                  className="btn"
+                  onClick={() =>
+                    c.run(() =>
+                      rpc("withdraw", { team: x.team, player: x.player }),
+                    )
+                  }
+                >
+                  Retirar proposta
+                </button>
+              )}
+            </div>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+function TeamGallery({ id }: { id: string }) {
+  const c = ctx();
+  const posts = useRows(id + ":" + c.revision, () =>
+    read(
+      db
+        .from("posts")
+        .select("*")
+        .eq("publisher", id)
+        .order("created", { ascending: false }),
+    ),
+  );
+  return (
+    <section>
+      <div className="spread">
+        <h2>Publicações do time</h2>
+        {c.cap(id) && (
+          <button
+            className="btn"
+            onClick={() => {
+              c.switchProfile(id);
+              go("/postar");
+            }}
+          >
+            Publicar
+          </button>
+        )}
+      </div>
+      {!posts ? (
+        <Loading />
+      ) : posts.length ? (
+        <div className="gallery">
+          {posts.map((x: Row) => (
+            <a key={x.id} href={"/post/" + x.id}>
+              <Media mini p={x} />
+            </a>
+          ))}
+        </div>
+      ) : (
+        <p>Nenhuma publicação do clube.</p>
+      )}
+    </section>
+  );
+}
+
+function TeamFollow({ id }: { id: string }) {
+  const c = ctx();
+  const follows = useRows(id + ":" + c.revision, () =>
+    read(db.from("team_follows").select("actor").eq("team", id)),
+  );
+  const on = follows?.some((x: Row) => x.actor === c.uid);
+  return (
+    <div className="spread line">
+      <b>{follows?.length || 0} seguidores</b>
+      <button
+        className={"btn " + (on ? "" : "green")}
+        onClick={() => toggle("team_follows", "team", id, c, !!on)}
+      >
+        {on ? "Seguindo" : "+ Seguir time"}
+      </button>
+    </div>
   );
 }

@@ -7,6 +7,8 @@ create schema storage;create table storage.buckets(id text,name text,public bool
 try {
   await db.exec(fs.readFileSync("supabase/schema.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/002_clubes.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/003_social.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/004_team_social.sql", "utf8"));
 } catch (e) {
   console.error(e.message, e.position);
   process.exit(1);
@@ -121,12 +123,34 @@ await assert.rejects(
   sql("update profiles set sport='Vôlei' where id=$1", [extra]),
 );
 await login(users[0]);
-await act("invite", { team: teams[0], player: extra });
+await login(extra);
+await sql("update profiles set fee_cents=0 where id=$1", [extra]);
+assert.equal(
+  (await sql("select fee_cents from player_directory where id=$1", [extra]))[0]
+    .fee_cents,
+  0,
+);
+await login(users[0]);
+await assert.rejects(
+  act("invite", { team: teams[0], player: extra, fee: 100 }),
+);
+await act("invite", {
+  team: teams[0],
+  player: extra,
+  fee: 0,
+  until: "2099-01-01",
+  terms: "Amistosos gratuitos",
+});
 await login(extra);
 await act("join", { team: teams[0] });
 const mid = (
   await sql("select id from team_members where player=$1", [extra])
 )[0].id;
+assert.equal(
+  (await sql("select fee_cents from agreed_fees where membership=$1", [mid]))[0]
+    .fee_cents,
+  0,
+);
 const rate = () =>
   sql("select club_record($1,'rate',array[9,10,8,7,8]::smallint[])", [mid]);
 const contract = () =>
@@ -190,3 +214,86 @@ assert.equal(
 console.log(
   "OK: checkout bloqueado sem chave, destinatário, valor, pedido e moeda",
 );
+
+await login(users[0]);
+const personal = (
+  await sql(
+    "insert into posts(actor,media,video,caption) values($1,$2,false,'Pessoal') returning id",
+    [users[0], users[0] + "/one"],
+  )
+)[0].id;
+const club = (
+  await sql(
+    "insert into posts(actor,media,video,caption,publisher,team,slides,design) values($1,$2,false,'Clube',$3,$3,$4,$5) returning id",
+    [
+      users[0],
+      users[0] + "/two",
+      teams[0],
+      JSON.stringify([{ media: users[0] + "/three", video: false }]),
+      JSON.stringify({ filter: "Cinema", text: "Gol" }),
+    ],
+  )
+)[0].id;
+await sql("update posts set caption='Editado' where id=$1", [personal]);
+assert.equal(
+  (await sql("select caption from posts where id=$1", [personal]))[0].caption,
+  "Editado",
+);
+await assert.rejects(
+  sql(
+    "insert into posts(actor,media,video,publisher,team) values($1,$2,false,$3,$3)",
+    [users[0], users[0] + "/fake", teams[1]],
+  ),
+);
+await login(users[1]);
+assert.equal(
+  (
+    await sql("update posts set caption='Invadido' where id=$1 returning id", [
+      personal,
+    ])
+  ).length,
+  0,
+);
+assert.equal(
+  (
+    await sql("update posts set caption='Invadido' where id=$1 returning id", [
+      club,
+    ])
+  ).length,
+  0,
+);
+await assert.rejects(
+  sql("insert into posts(actor,media,video,slides) values($1,$2,false,$3)", [
+    users[1],
+    users[1] + "/four",
+    JSON.stringify([{ media: users[0] + "/three", video: false }]),
+  ]),
+);
+console.log(
+  "OK: cachê gratuito, propostas, publicação pessoal e do time, edição e isolamento",
+);
+
+await sql("insert into team_follows(actor,team) values($1,$2)", [
+  users[1],
+  teams[0],
+]);
+await assert.rejects(
+  sql("insert into team_follows(actor,team) values($1,$2)", [
+    users[0],
+    teams[1],
+  ]),
+);
+assert.equal(
+  (await sql("delete from posts where id=$1 returning id", [club])).length,
+  0,
+);
+await login(users[0]);
+assert.equal(
+  (await sql("select * from team_follows where team=$1", [teams[0]])).length,
+  1,
+);
+assert.equal(
+  (await sql("delete from posts where id=$1 returning id", [club])).length,
+  1,
+);
+console.log("OK: seguidores dos times e controle de exclusão");
