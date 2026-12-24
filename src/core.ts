@@ -1,0 +1,139 @@
+import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
+export const db = createClient(
+  "https://zierjtacgmampicregxt.supabase.co",
+  "sb_publishable_GBXcmwfJeOyagx06g221dQ_FS6D-XzQ",
+);
+export type Row = Record<string, any>;
+export const sports = [
+  "Futebol",
+  "Futsal",
+  "Futebol society",
+  "Basquete",
+  "Vôlei",
+  "Handebol",
+  "Outro",
+];
+export const positions = [
+  "Goleiro",
+  "Zagueiro",
+  "Lateral esquerdo",
+  "Lateral direito",
+  "Volante",
+  "Meia",
+  "Ponta esquerda",
+  "Ponta direita",
+  "Atacante",
+  "Fixo",
+  "Ala",
+  "Pivô",
+  "Armador",
+  "Central",
+  "Líbero",
+  "Levantador",
+  "Oposto",
+  "Outra",
+];
+export const states =
+  "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(
+    " ",
+  );
+export const profile = z.object({
+  username: z
+    .string()
+    .regex(
+      /^[a-z0-9_]{3,30}$/,
+      "Use de 3 a 30 letras minúsculas, números ou _",
+    ),
+  name: z.string().trim().min(2).max(70),
+  city: z.string().trim().min(1),
+  uf: z.string().length(2),
+  height: z.coerce.number().int().min(80).max(250),
+  age: z.coerce.number().int().min(13).max(100),
+  sport: z.string(),
+  pos: z.string(),
+  dominant: z.string(),
+  availability: z.string(),
+});
+export const href = (p: Row) => "/atleta/" + p.username;
+export function go(url: string) {
+  history.pushState({}, "", url);
+  dispatchEvent(new Event("popstate"));
+  scrollTo(0, 0);
+}
+export const date = (d: string) =>
+  new Date(d).toLocaleString("pt-BR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+export function form(e: any): Row {
+  return Object.fromEntries(new FormData(e.currentTarget));
+}
+export async function read(req: any): Promise<any> {
+  const { data, error } = await req;
+  if (error) throw error;
+  return data;
+}
+export const rpc = (op: string, d: Row) => read(db.rpc("action", { op, d }));
+export const pic = (s: string) =>
+  db.storage.from("media").getPublicUrl(s).data.publicUrl;
+export async function upload(file: File, id: string, room = "", video = false) {
+  if (!file?.size) throw Error("Selecione um arquivo.");
+  if (
+    ![
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      ...(video ? ["video/mp4", "video/webm"] : []),
+    ].includes(file.type) ||
+    file.size > (room ? 5 : video ? 40 : 5) * 1048576
+  )
+    throw Error("Verifique o formato e o tamanho do arquivo.");
+  if (file.type.startsWith("video")) {
+    const el = document.createElement("video");
+    el.src = URL.createObjectURL(file);
+    try {
+      await new Promise((ok, no) => {
+        el.onloadedmetadata = () =>
+          el.duration <= 90 ? ok(true) : no(Error("Envie até 90 segundos."));
+        el.onerror = () => no(Error("Vídeo incompatível."));
+      });
+    } finally {
+      URL.revokeObjectURL(el.src);
+    }
+  }
+  const path =
+    (room ? room + "/" : "") +
+    id +
+    "/" +
+    crypto.randomUUID() +
+    "." +
+    file.type.split("/")[1];
+  await read(db.storage.from(room ? "chat" : "media").upload(path, file));
+  return path;
+}
+export const tables = [
+  "athletes",
+  "team_members",
+  "teams",
+  "team_challenges",
+  "matches",
+  "follows",
+  "invitations",
+  "conversations",
+  "notifications",
+  "receipts",
+  "saves",
+];
+export async function loadAll(uid: string) {
+  const entries = await Promise.all(
+    tables.slice(0, uid ? undefined : 5).map(async (t) => {
+      let req = db.from(t).select("*");
+      if (t === "notifications")
+        req = req.order("created", { ascending: false }).limit(80);
+      if (t === "follows") req = req.eq("actor", uid);
+      return [t, await read(req)];
+    }),
+  );
+  return Object.fromEntries(entries);
+}
