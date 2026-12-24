@@ -1,3 +1,4 @@
+import { Photo, type Crop } from "./Photo";
 import React, {
   useState as state,
   useEffect as effect,
@@ -269,6 +270,8 @@ function App() {
     <Onboarding />
   ) : !uid && (!guest || ["entrar", "cadastro"].includes(page)) ? (
     <Auth />
+  ) : page === "pro" || page === "painel" ? (
+    <ClubMenu />
   ) : page === "atleta" ? (
     <Player />
   ) : page === "explorar" ? (
@@ -328,6 +331,16 @@ function App() {
         </header>
         <div className="layout">
           <nav>
+            {me && (
+              <a href="/painel">
+                <Trophy />
+                {data.plan === "ADM"
+                  ? "Painel ADM"
+                  : mine
+                    ? "Meu time"
+                    : "Jogador Pro"}
+              </a>
+            )}
             {links.map(([slug, label, Icon]: any) => (
               <a
                 key={slug}
@@ -358,6 +371,7 @@ function App() {
             {me ? (
               <section>
                 <Person p={me} />
+                <AthleteInfo p={me} compact />
                 <h2>{money(me.worth)}</h2>
                 <a href={href(me)}>Ver ficha completa ↗</a>
               </section>
@@ -389,7 +403,7 @@ function App() {
                 <ChevronRight />
               </a>
             </section>
-            <small>© Jogador · Rede esportiva</small>
+            <small>© Jogador · Rede de futebol</small>
           </aside>
         </div>
         <footer>
@@ -585,6 +599,13 @@ function LocationFields({ p }: any) {
 }
 function Onboarding() {
   const { uid, run, me = {}, refresh } = ctx();
+  const output = React.useRef<Crop>(async () => undefined);
+  const [preferred, prefer] = state(
+    positions.includes(me.pos) ? me.pos : positions[0],
+  );
+  const [extra, selectExtra] = state<string[]>(
+    (me.secondary || []).filter((x: string) => positions.includes(x)),
+  );
   return (
     <section>
       <h1>Ficha de atleta</h1>
@@ -597,7 +618,8 @@ function Onboarding() {
           run(async () => {
             const result = profile.safeParse(f);
             if (!result.success) throw Error(result.error.issues[0].message);
-            const photo = f.photo.size ? await upload(f.photo, uid) : me.photo;
+            const cropped = await output.current();
+            const photo = cropped ? await upload(cropped, uid) : me.photo;
             await read(
               db.from("profiles").upsert({
                 ...result.data,
@@ -611,13 +633,7 @@ function Onboarding() {
           });
         }}
       >
-        <Field
-          name="photo"
-          type="file"
-          accept={imageTypes}
-          label="Foto · até 5 MB"
-          optional={!!me.photo}
-        />
+        <Photo path={me.photo} output={output} />
         <Field label="Nome" name="name" v={me.name} />
         <Field
           name="username"
@@ -645,30 +661,63 @@ function Onboarding() {
           />
         </div>
         <Field
-          label="Esporte principal"
+          label="Modalidade principal"
           items={sports}
           name="sport"
           v={me.sport}
         />
-        <Field label="Posição" name="pos" items={positions} v={me.pos} />
-        <details>
-          <summary>Posições secundárias</summary>
-          <div className="grid">
-            {positions.map((x) => (
-              <label key={x}>
-                <input
-                  type="checkbox"
-                  name="secondary"
-                  value={x}
-                  defaultChecked={me.secondary?.includes(x)}
-                />
-                {x}
-              </label>
-            ))}
+        <label>
+          Posição preferencial
+          <select
+            name="pos"
+            value={preferred}
+            onChange={(e) => {
+              const v = e.target.value;
+              selectExtra((prev) =>
+                prev.includes(v)
+                  ? [...prev.filter((x) => x !== v), preferred]
+                  : prev,
+              );
+              prefer(v);
+            }}
+          >
+            {options(positions)}
+          </select>
+        </label>
+        <div>
+          <b>Também jogo como</b>
+          <small>Marque quantas posições quiser.</small>
+          <div className="chips">
+            {positions
+              .filter((x) => x !== preferred)
+              .map((x) => (
+                <label key={x}>
+                  <input
+                    type="checkbox"
+                    name="secondary"
+                    value={x}
+                    checked={extra.includes(x)}
+                    onChange={(e) =>
+                      selectExtra(
+                        e.target.checked
+                          ? [...extra, x]
+                          : extra.filter((a) => a !== x),
+                      )
+                    }
+                  />
+                  {x}
+                </label>
+              ))}
+          </div>
+        </div>
+        <details open>
+          <summary>Mapa de posições</summary>
+          <div className="miniPitch">
+            <PitchMap p={{ pos: preferred, secondary: extra }} />
           </div>
         </details>
         <Field
-          label="Pé ou mão dominante"
+          label="Pé dominante"
           name="dominant"
           items={["Direito", "Esquerdo", "Ambidestro"]}
           v={me.dominant}
@@ -689,7 +738,7 @@ function Hero() {
   return (
     <div className="hero">
       <div>
-        <b>● &nbsp; REDE ESPORTIVA</b>
+        <b>● &nbsp; REDE DE FUTEBOL</b>
         <h1>
           Seu jogo.
           <br />
@@ -745,11 +794,11 @@ function Hero() {
   );
 }
 function Explore({ clubs = false }) {
-  const { athletes, teams } = ctx(),
+  const { athletes, teams, plan, mine } = ctx(),
     [q, set] = state(""),
     [isTeam, choose] = state(clubs);
   const list = (isTeam ? teams : athletes).filter((x: Row) =>
-    [x.name, x.username, x.sport, x.city, x.pos]
+    [x.name, x.username, x.sport, x.city, x.pos, ...(x.secondary || [])]
       .join(" ")
       .toLowerCase()
       .includes(q.toLowerCase()),
@@ -758,12 +807,12 @@ function Explore({ clubs = false }) {
     <>
       <div className="spread">
         <h1>{clubs ? "Times" : "Explorar"}</h1>
-        <a href="/times/novo" className="btn dark">
-          + Criar time
+        <a href="/painel" className="btn dark">
+          {plan === "ADM" ? "Painel ADM" : mine ? "Meu time" : "+ Criar time"}
         </a>
       </div>
       <input
-        placeholder="Buscar por nome, cidade ou esporte"
+        placeholder="Buscar por nome, cidade ou posição"
         value={q}
         onChange={(e) => set(e.target.value)}
       />
@@ -919,7 +968,12 @@ function PostForm() {
           maxLength={2000}
         />
         <div className="grid">
-          <Field name="sport" label="Esporte" items={sports} v={c.me.sport} />
+          <Field
+            name="sport"
+            label="Modalidade"
+            items={sports}
+            v={c.me.sport}
+          />
           <Field name="pos" label="Posição" items={positions} v={c.me.pos} />
         </div>
         {c.mine && (
@@ -1069,6 +1123,21 @@ function Feed() {
   return (
     <>
       {!c.me && !one && <Hero />}
+      {c.me && !saved && !one && (
+        <section className="mobilecard">
+          <div className="spread">
+            <Person p={c.me} />
+            <span className="grade">{rating(c.current(c.uid))}</span>
+          </div>
+          <div className="spread">
+            <a href="/painel" className="row">
+              <Shield size={17} />
+              {c.team(c.mine)?.name || "Sem time"}
+            </a>
+            <a href={href(c.me)}>Ficha completa ↗</a>
+          </div>
+        </section>
+      )}
       {saved || one ? (
         <h1>{saved ? "Salvos" : "Publicação"}</h1>
       ) : (
@@ -1165,14 +1234,22 @@ function PlayerTransfermarktHeader({ p }: any) {
         </div>
       </div>
       <div className="spread">
-        {t ? <Person p={t} /> : <b>Agente livre</b>}
+        {t ? <Person p={t} /> : <b>Sem time</b>}
         <span>{p.availability}</span>
       </div>
+      <AthleteInfo p={p} />
       <div className="row">
         {p.id === c.uid ? (
           <>
             <a className="btn" href="/editar">
               Editar perfil
+            </a>
+            <a href="/painel" className="btn green">
+              {c.plan === "ADM"
+                ? "Painel ADM"
+                : c.mine
+                  ? "Meu time"
+                  : "Jogador Pro"}
             </a>
             <button onClick={() => db.auth.signOut()}>Sair</button>
           </>
@@ -1207,9 +1284,9 @@ function PitchMap({ p }: any) {
     [17, 22],
     [83, 22],
     [50, 12],
-    [50, 74],
+    [68, 77],
     [18, 48],
-    [50, 19],
+    [65, 26],
     [50, 60],
     [50, 37],
     [50, 80],
@@ -1242,7 +1319,7 @@ function PitchMap({ p }: any) {
           );
         })}
       </svg>
-      <b>{p.pos}</b>
+      <b>Preferencial · {p.pos}</b>
       <small>{p.secondary.join(" · ")}</small>
     </div>
   );
@@ -1331,6 +1408,7 @@ function Player() {
         <>
           <section>
             <h2>{p.sport}</h2>
+            <Contract p={p} />
             <div className="grid">
               <PitchMap p={p} />
               <MarketChart rows={history} />
@@ -1363,7 +1441,7 @@ function Player() {
           </section>
           <section>
             <h2>Carreira</h2>
-            {!c.current(p.id) && <p>Agente livre</p>}
+            {!c.current(p.id) && <p>Sem time</p>}
             {c.team_members
               .filter((m: Row) => m.player === p.id)
               .sort((a: Row, b: Row) => b.joined.localeCompare(a.joined))
@@ -1427,6 +1505,7 @@ function Player() {
 }
 function TeamForm({ t = {} }: any) {
   const c = ctx();
+  if (!t.id && !c.mine && c.plan === "FREE") return <Pro />;
   if (!t.id && c.mine)
     return (
       <Empty title="Você já faz parte de um time">
@@ -1563,6 +1642,11 @@ function Team() {
           </div>
         </div>
         <RoomLink type="team" id={t.id} />
+        {(c.mine === t.id || c.plan === "ADM") && (
+          <a className="btn green" href={"/painel/" + t.slug}>
+            Painel do time <ArrowRight />
+          </a>
+        )}
         {c.mine === t.id && t.owner_id !== c.uid && (
           <button onClick={() => confirm("Sair do elenco?") && change("leave")}>
             Sair do time
@@ -1613,6 +1697,7 @@ function Team() {
         {roster.map((m: Row) => (
           <div key={m.id} className="spread line">
             <Person p={c.player(m.player)} />
+            <span className="grade">{rating(m)}</span>
             {admin && m.player !== t.owner_id ? (
               <div className="row">
                 <select
@@ -2062,3 +2147,353 @@ function Inbox() {
 createRoot(document.getElementById("root")!).render(<App />);
 if ("serviceWorker" in navigator && import.meta.env.PROD)
   navigator.serviceWorker.register("/sw.js");
+
+const criteria = [
+  "Técnica",
+  "Tática",
+  "Preparo físico",
+  "Disciplina",
+  "Jogo coletivo",
+];
+const rating = (m?: Row) =>
+  m?.score == null
+    ? "Sem avaliação"
+    : Number(m.score).toFixed(1).replace(".", ",") + " / 10";
+function AthleteInfo({ p, compact }: any) {
+  const c = ctx(),
+    m = c.current(p.id),
+    t = c.team(m?.team);
+  return (
+    <div className="fact">
+      {compact ? (
+        <a href={t ? "/times/" + t.slug : "/times"}>
+          <Shield size={16} />
+          {t?.name || "Sem time"}
+        </a>
+      ) : (
+        <div>
+          <b>{p.pos}</b> · Preferencial
+          {p.secondary.length > 0 && (
+            <small>Também joga como {p.secondary.join(", ")}</small>
+          )}
+        </div>
+      )}
+      <div className="spread">
+        <small>Nota do time</small>
+        <span className="grade">{rating(m)}</span>
+      </div>
+      {!compact && m?.skills && (
+        <details>
+          <summary>Critérios da avaliação</summary>
+          {criteria.map((x, i) => (
+            <div key={x} className="spread">
+              <span>{x}</span>
+              <b>{m.skills[i]}/10</b>
+            </div>
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}
+function until(m: Row) {
+  if (!m.contract_until) return "Prazo não informado";
+  const today = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Sao_Paulo",
+  }).format(new Date());
+  return (
+    (m.contract_until < today ? "Vencido em " : "Até ") +
+    m.contract_until.split("-").reverse().join("/")
+  );
+}
+function Contract({ p }: any) {
+  const c = ctx(),
+    m = c.current(p.id);
+  return (
+    <div className="fact">
+      <b>Contrato com o time</b>
+      {m ? (
+        <>
+          <a href={"/times/" + c.team(m.team)?.slug}>
+            {c.team(m.team)?.name} · {m.role}
+          </a>
+          <small>Entrada em {when(m.joined)}</small>
+          <strong>{until(m)}</strong>
+        </>
+      ) : (
+        <small>Sem time · Nenhum contrato ativo</small>
+      )}
+    </div>
+  );
+}
+function Pro() {
+  const c = ctx(),
+    [enabled, setEnabled] = state<boolean | null>(null);
+  effect(() => {
+    fetch("/.netlify/functions/pro")
+      .then((r) => r.json())
+      .then((d) => setEnabled(!!d.enabled))
+      .catch(() => setEnabled(false));
+    if (location.search.includes("retorno")) {
+      const t = setInterval(c.refresh, 5000);
+      const end = setTimeout(() => clearInterval(t), 60000);
+      return () => {
+        clearInterval(t);
+        clearTimeout(end);
+      };
+    }
+  }, []);
+  if (c.plan !== "FREE") return <ClubMenu />;
+  return (
+    <section className="pro">
+      <small>JOGADOR PRO</small>
+      <h1>Crie seu time</h1>
+      <p>
+        Convide atletas, organize o elenco, avalie o desempenho e marque jogos.
+      </p>
+      <div>
+        <h1>R$ 19,99</h1>
+        <p>Pagamento único · Sem mensalidade</p>
+      </div>
+      {location.search.includes("retorno") && (
+        <div>
+          O acesso é liberado após a aprovação. Se já pagou, aguarde e confira o
+          status antes de tentar novamente.
+          <button className="btn" onClick={c.refresh}>
+            Consultar acesso
+          </button>
+        </div>
+      )}
+      {enabled === null ? (
+        <Loading />
+      ) : enabled ? (
+        <button
+          className="btn green"
+          disabled={c.busy}
+          onClick={() =>
+            c.run(async () => {
+              const { data } = await db.auth.getSession();
+              const res = await fetch("/.netlify/functions/pro", {
+                method: "POST",
+                headers: {
+                  Authorization: "Bearer " + data.session?.access_token,
+                },
+              });
+              const json = await res.json();
+              if (!res.ok || !json.url)
+                throw Error(
+                  json.error || "Não foi possível abrir o pagamento.",
+                );
+              location.assign(json.url);
+            })
+          }
+        >
+          Pagar com Mercado Pago <ArrowUpRight />
+        </button>
+      ) : (
+        <p role="status">
+          Pagamento temporariamente indisponível. Tente novamente mais tarde.
+        </p>
+      )}
+      <small>
+        Atletas podem entrar por convite gratuitamente. A conta pode integrar um
+        time por vez.
+      </small>
+    </section>
+  );
+}
+function RecordEditor({ m, contract }: any) {
+  const c = ctx(),
+    [marks, change] = state<number[]>(m.skills || [5, 5, 5, 5, 5]);
+  const can = contract
+    ? c.cap(m.team)
+    : m.player !== c.uid &&
+      c.mine === m.team &&
+      ["Técnico", "Capitão"].includes(c.current(c.uid)?.role);
+  return (
+    <details className="record">
+      <summary>
+        {c.player(m.player)?.name} · {contract ? until(m) : rating(m)}
+      </summary>
+      {!can ? (
+        <p>
+          {!contract && m.player === c.uid
+            ? "Você não pode se autoavaliar."
+            : "Somente leitura."}
+        </p>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const d = form(e);
+            c.run(async () => {
+              await read(
+                db.rpc("club_record", {
+                  membership: m.id,
+                  kind: contract ? "contract" : "rate",
+                  marks: contract ? null : marks,
+                  until_date: contract ? d.end || null : null,
+                }),
+              );
+              c.tell(contract ? "Contrato atualizado." : "Avaliação salva.");
+            });
+          }}
+        >
+          {contract ? (
+            <>
+              <small>
+                Entrada em {when(m.joined)} · A data ficará visível na ficha.
+                Deixe em branco para remover o prazo.
+              </small>
+              <Field
+                label="Contrato até"
+                name="end"
+                type="date"
+                optional
+                v={m.contract_until || ""}
+              />
+            </>
+          ) : (
+            <>
+              {criteria.map((x, i) => (
+                <label key={x}>
+                  {x} · {marks[i]}/10
+                  <input
+                    type="range"
+                    min={0}
+                    max={10}
+                    step={1}
+                    value={marks[i]}
+                    onChange={(e) =>
+                      change(
+                        marks.map((v, j) => (j === i ? +e.target.value : v)),
+                      )
+                    }
+                  />
+                </label>
+              ))}
+              <b>
+                Média ·{" "}
+                {rating({ score: marks.reduce((a, b) => a + b, 0) / 5 })}
+              </b>
+              <small>A avaliação do time ficará visível no perfil.</small>
+            </>
+          )}
+          <Submit>{contract ? "Salvar contrato" : "Salvar avaliação"}</Submit>
+        </form>
+      )}
+    </details>
+  );
+}
+function ClubMenu() {
+  const c = ctx(),
+    adm = c.plan === "ADM",
+    mine = c.team(c.mine),
+    [tab, choose] = state("Elenco");
+  const t = adm && c.sub ? c.teams.find((x: Row) => x.slug === c.sub) : mine;
+  if (!adm && !t && c.plan === "FREE") return <Pro />;
+  return (
+    <>
+      <section className="pro">
+        <small>
+          {adm
+            ? "ADMINISTRAÇÃO · ACESSO GRATUITO"
+            : c.plan === "PRO"
+              ? "JOGADOR PRO · ATIVO"
+              : "ÁREA DO TIME"}
+        </small>
+        <h1>{t?.name || "Painel do time"}</h1>
+        {adm && (
+          <select
+            aria-label="Ver painel do time"
+            value={t?.slug || ""}
+            onChange={(e) => go("/painel/" + e.target.value)}
+          >
+            <option value="">Selecione um time</option>
+            {c.teams.map((x: Row) => (
+              <option value={x.slug} key={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <div className="row">
+          {!mine && (
+            <a className="btn green" href="/times/novo">
+              + Criar time
+            </a>
+          )}
+          {t && (
+            <a className="btn green" href={"/times/" + t.slug}>
+              Perfil e elenco <ArrowRight />
+            </a>
+          )}
+          <a href="/times">Ver times</a>
+        </div>
+      </section>
+      <div className="tabs clubtabs">
+        {["Elenco", "Avaliações", "Contratos", "Jogos", "Gestão"].map((x) => (
+          <button
+            className={tab === x ? "on" : ""}
+            key={x}
+            onClick={() => choose(x)}
+          >
+            {x}
+          </button>
+        ))}
+      </div>
+      {tab === "Jogos" ? (
+        <Games teamId={t?.id} />
+      ) : !t ? (
+        <Empty title={tab === "Gestão" ? "Crie seu time para começar" : tab}>
+          <p>
+            Crie {adm ? "ou selecione " : ""}um time para ver os dados do
+            elenco.
+          </p>
+        </Empty>
+      ) : tab === "Gestão" ? (
+        <section>
+          <h2>Gestão do time</h2>
+          <p>
+            O capitão pode editar o escudo, convidar atletas e administrar os
+            cargos pelo perfil do time.
+          </p>
+          <a href={"/times/" + t.slug} className="btn">
+            Abrir perfil
+          </a>
+          {c.cap(t.id) && <TeamForm t={t} />}
+        </section>
+      ) : (
+        <section>
+          <h2>{tab}</h2>
+          {tab === "Avaliações" && (
+            <small>
+              Capitães e técnicos avaliam os demais atletas. A nota do time é a
+              média dos cinco critérios.
+            </small>
+          )}
+          {tab === "Contratos" && (
+            <small>
+              O capitão registra a data final. O vencimento não remove o atleta
+              do elenco.
+            </small>
+          )}
+          {c.members(t.id).map((m: Row) =>
+            tab === "Elenco" ? (
+              <div className="spread line" key={m.id}>
+                <Person p={c.player(m.player)} />
+                <span>{m.role}</span>
+              </div>
+            ) : (
+              <RecordEditor
+                key={m.id + tab}
+                m={m}
+                contract={tab === "Contratos"}
+              />
+            ),
+          )}
+        </section>
+      )}
+    </>
+  );
+}

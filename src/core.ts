@@ -5,15 +5,7 @@ export const db = createClient(
   "sb_publishable_GBXcmwfJeOyagx06g221dQ_FS6D-XzQ",
 );
 export type Row = Record<string, any>;
-export const sports = [
-  "Futebol",
-  "Futsal",
-  "Futebol society",
-  "Basquete",
-  "Vôlei",
-  "Handebol",
-  "Outro",
-];
+export const sports = ["Futebol", "Futsal", "Futebol society"];
 export const positions = [
   "Goleiro",
   "Zagueiro",
@@ -27,12 +19,6 @@ export const positions = [
   "Fixo",
   "Ala",
   "Pivô",
-  "Armador",
-  "Central",
-  "Líbero",
-  "Levantador",
-  "Oposto",
-  "Outra",
 ];
 export const states =
   "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(
@@ -135,5 +121,8 @@ export async function loadAll(uid: string) {
       return [t, await read(req)];
     }),
   );
-  return Object.fromEntries(entries);
+  return {
+    ...Object.fromEntries(entries),
+    plan: uid ? await read(db.rpc("my_plan")) : "FREE",
+  };
 }

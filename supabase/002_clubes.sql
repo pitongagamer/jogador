@@ -3,6 +3,7 @@ begin;
 create table jogador.administrators (
  user_id uuid primary key references auth.users(id) on delete cascade
 );
+alter table jogador.administrators enable row level security;
 revoke all on jogador.administrators from public,anon,authenticated;
 create table public.pro_orders(
  id uuid primary key default gen_random_uuid(),

@@ -2,10 +2,11 @@ import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 const db = new PGlite();
-await db.exec(`create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql as $$select current_setting('app.uid')::uuid$$;grant usage on schema auth to authenticated;
+await db.exec(`create role service_role;create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql as $$select current_setting('app.uid')::uuid$$;grant usage on schema auth to authenticated;
 create schema storage;create table storage.buckets(id text,name text,public boolean,file_size_limit int,allowed_mime_types text[]);create table storage.objects(name text,bucket_id text); create publication supabase_realtime;`);
 try {
   await db.exec(fs.readFileSync("supabase/schema.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/002_clubes.sql", "utf8"));
 } catch (e) {
   console.error(e.message, e.position);
   process.exit(1);
@@ -20,10 +21,35 @@ let teams = [];
 for (let id of users) {
   await sql("insert into auth.users values($1)", [id]);
   await login(id);
+  const teamInput = {
+    name: "Clube",
+    slug: "teste",
+    badge: id + "/badge",
+    city: "Tatuí",
+    uf: "SP",
+    sport: "Futebol",
+  };
   const slug = "club" + teams.length;
   await sql(
-    "insert into profiles(id,username,name,photo,city,uf,age,height,sport,pos,dominant,availability)values($1,$2,'Teste',$3,'Tatuí','SP',25,180,'Futebol','ATA','Direito','Livre')",
+    "insert into profiles(id,username,name,photo,city,uf,age,height,sport,pos,dominant,availability)values($1,$2,'Teste',$3,'Tatuí','SP',25,180,'Futebol','Meia','Direito','Livre')",
     [id, slug, id + "/photo"],
+  );
+  await assert.rejects(act("team", teamInput), /Jogador Pro/);
+  await assert.rejects(
+    sql("insert into pro_orders(player,paid) values($1,true)", [id]),
+  );
+  await db.exec("reset role");
+  if (!teams.length)
+    await sql("insert into jogador.administrators values($1)", [id]);
+  else
+    await sql(
+      "insert into pro_orders(player,paid,payment_id,payment_updated) values($1,true,$2,now())",
+      [id, id],
+    );
+  await login(id);
+  assert.equal(
+    (await sql("select my_plan() p"))[0].p,
+    teams.length ? "PRO" : "ADM",
   );
   teams.push(
     await act("team", {
@@ -65,16 +91,14 @@ const data = {
   id: game,
   home: 1,
   away: 0,
-  stats: users
-    .slice(0, 2)
-    .map((player, i) => ({
-      player,
-      present: true,
-      goals: 1 - i,
-      assists: 0,
-      cards: 0,
-      mvp: !i,
-    })),
+  stats: users.slice(0, 2).map((player, i) => ({
+    player,
+    present: true,
+    goals: 1 - i,
+    assists: 0,
+    cards: 0,
+    mvp: !i,
+  })),
 };
 await act("finish", data);
 await assert.rejects(act("finish", data));
@@ -85,3 +109,84 @@ assert.equal(
   1170,
 );
 console.log("OK: migration, RLS, DM, challenge, match, J$, replay");
+await db.exec("reset role");
+const extra = crypto.randomUUID();
+await sql("insert into auth.users values($1)", [extra]);
+await login(extra);
+await sql(
+  "insert into profiles(id,username,name,photo,city,uf,age,height,sport,pos,secondary,dominant,availability) values($1,'extra','Teste',$2,'Tatuí','SP',25,180,'Futebol','Meia',array['Volante','Zagueiro'],'Direito','Livre')",
+  [extra, extra + "/photo"],
+);
+await assert.rejects(
+  sql("update profiles set sport='Vôlei' where id=$1", [extra]),
+);
+await login(users[0]);
+await act("invite", { team: teams[0], player: extra });
+await login(extra);
+await act("join", { team: teams[0] });
+const mid = (
+  await sql("select id from team_members where player=$1", [extra])
+)[0].id;
+const rate = () =>
+  sql("select club_record($1,'rate',array[9,10,8,7,8]::smallint[])", [mid]);
+const contract = () =>
+  sql("select club_record($1,'contract',null,current_date+60)", [mid]);
+await assert.rejects(rate());
+await assert.rejects(contract());
+await login(users[1]);
+await assert.rejects(rate());
+await assert.rejects(contract());
+await login(users[0]);
+await rate();
+await contract();
+assert.equal(
+  (
+    await sql(
+      "select score from team_members where id=$1 and contract_until is not null",
+      [mid],
+    )
+  )[0].score,
+  "8.4",
+);
+await assert.rejects(
+  sql("select club_record($1,'rate',array[20,10,8,7,8]::smallint[])", [mid]),
+);
+await login(extra);
+await act("leave", { team: teams[0] });
+await login(users[0]);
+await assert.rejects(rate());
+console.log("OK: planos, modalidades, permissões, contrato, média e saída");
+const { default: checkout, validPayment } =
+  await import("./netlify/functions/pro.mjs");
+const payment = {
+  live_mode: true,
+  collector_id: 10,
+  currency_id: "BRL",
+  transaction_amount: 19.99,
+  external_reference: "order",
+  metadata: { product: "jogador_pro" },
+  date_last_updated: new Date().toISOString(),
+  id: 123,
+};
+assert.ok(validPayment(payment, { id: "order" }, 10));
+for (const x of [
+  { live_mode: false },
+  { collector_id: 99 },
+  { currency_id: "USD" },
+  { transaction_amount: 1 },
+  { external_reference: "wrong" },
+  { metadata: {} },
+])
+  assert.ok(!validPayment({ ...payment, ...x }, { id: "order" }, 10));
+assert.ok(
+  !validPayment(payment, { id: "order", payment_id: "42", paid: true }, 10),
+);
+delete process.env.MP_ACCESS_TOKEN;
+assert.equal(
+  (await checkout(new Request("https://example.test", { method: "POST" })))
+    .status,
+  503,
+);
+console.log(
+  "OK: checkout bloqueado sem chave, destinatário, valor, pedido e moeda",
+);
