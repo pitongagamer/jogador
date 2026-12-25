@@ -1461,3 +1461,56 @@ audio {
   margin: 7px 0;
   font-size: 13px;
 }
+
+/* Home shortcuts and private, agreed remuneration. */
+.opportunityCard {
+  padding: 18px;
+  gap: 12px;
+}
+.opportunityCard > div > small {
+  color: #356b3d;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+}
+.opportunityCard h2 {
+  margin-top: 4px;
+  font-size: 19px;
+}
+.opportunityLink {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  text-decoration: none;
+}
+.opportunityLink .tile {
+  width: 40px;
+}
+.opportunityLink strong,
+.opportunityLink small {
+  display: block;
+}
+.opportunityLink:focus-visible,
+.opportunityLink:hover {
+  color: #286838;
+}
+.privateDeal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #f3f7f4;
+  border: 1px solid #d6e5da;
+  border-radius: 12px;
+  padding: 14px;
+  margin: 8px 0;
+}
+.privateDeal .spread small {
+  color: #285a35;
+  font-weight: 700;
+}
+.dealTerms {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

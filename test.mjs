@@ -174,9 +174,23 @@ const contract = () =>
 await assert.rejects(rate());
 await assert.rejects(contract());
 await login(users[1]);
+assert.equal(
+  (await sql("select * from agreed_fees where membership=$1", [mid])).length,
+  0,
+);
 await assert.rejects(rate());
 await assert.rejects(contract());
+await db.exec("reset role;set role anon");
+await assert.rejects(sql("select * from agreed_fees"));
 await login(users[0]);
+assert.deepEqual(
+  (
+    await sql("select fee_cents,terms from agreed_fees where membership=$1", [
+      mid,
+    ])
+  )[0],
+  { fee_cents: 0, terms: "Amistosos gratuitos" },
+);
 await rate();
 await contract();
 assert.equal(

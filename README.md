@@ -69,3 +69,12 @@ Playwright, `node tests/performance-browser.cjs`. Os dados e falhas são simulad
 
 O roteiro `node tests/pwa-browser.cjs` usa a mesma prévia de produção
 para simular perda e retorno da internet e verificar a retomada da busca.
+
+### Oportunidades e contratos
+A página inicial oferece atalhos de descoberta a 50 km da cidade do perfil
+ativo, propostas pendentes e edição de disponibilidade/cachê quando aplicável.
+O cachê e as condições aceitos ficam no painel privado do contrato, visível
+ao atleta e aos capitães autorizados, separados do cachê público atual.
+A migração 003 já contempla a tabela e suas políticas de privacidade.
+
+Para publicar, siga o [checklist de release](docs/RELEASE.md).

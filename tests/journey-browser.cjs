@@ -5,6 +5,7 @@ const ids = {
   athlete: "22222222-2222-4222-8222-222222222222",
   team: "33333333-3333-4333-8333-333333333333",
   member: "44444444-4444-4444-8444-444444444444",
+  outsider: "88888888-8888-4888-8888-888888888888",
 };
 const base = {
   age: 24,
@@ -65,6 +66,8 @@ const members = [
   },
 ];
 const invitations = [];
+const deals = [];
+const dealReads = [];
 const calls = [];
 const posts = [],
   messages = [],
@@ -117,14 +120,15 @@ async function contextFor(browser, id) {
     errors.push(e.message);
     console.error("PAGE ERROR:", e.message);
   });
-  await page.addInitScript(
-    ({ session }) =>
-      localStorage.setItem(
-        "sb-zierjtacgmampicregxt-auth-token",
-        JSON.stringify(session),
-      ),
-    { session: fakeSession(id) },
-  );
+  if (id)
+    await page.addInitScript(
+      ({ session }) =>
+        localStorage.setItem(
+          "sb-zierjtacgmampicregxt-auth-token",
+          JSON.stringify(session),
+        ),
+      { session: fakeSession(id) },
+    );
   await page.routeWebSocket("wss://zierjtacgmampicregxt.supabase.co/**", (ws) =>
     ws.close(),
   );
@@ -162,6 +166,21 @@ async function contextFor(browser, id) {
         return reply({ Key: url.pathname.split("/storage/v1/object/")[1] });
       }
       if (table === "my_plan") return reply("FREE");
+      if (table === "agreed_fees") {
+        dealReads.push(id);
+        const filter = url.searchParams.get("membership");
+        return reply(
+          deals.filter((x) => {
+            const member = members.find((m) => m.id === x.membership);
+            return (
+              "eq." + x.membership === filter &&
+              id &&
+              (member.player === id ||
+                teams.some((t) => t.owner_id === id && t.id === member.team))
+            );
+          }),
+        );
+      }
       if (table === "posts") {
         const postFilter = url.searchParams.get("id");
         const publisherFilter = url.searchParams.get("publisher");
@@ -219,13 +238,21 @@ async function contextFor(browser, id) {
             (x) => x.player === id && x.team === args.d.team,
           );
           assert(i >= 0);
-          invitations.splice(i, 1);
+          const [accepted] = invitations.splice(i, 1);
+          const membership = "55555555-5555-4555-8555-555555555555";
+          deals.push({
+            membership,
+            fee_cents: accepted.fee_cents,
+            terms: accepted.terms,
+            agreed_at: "2026-12-25T12:00:00Z",
+          });
           members.push({
-            id: "55555555-5555-4555-8555-555555555555",
+            id: membership,
             team: args.d.team,
             player: id,
             role: "Atleta",
             joined: "2026-12-25",
+            contract_until: accepted.offered_until,
             left_at: null,
           });
         }
@@ -236,7 +263,12 @@ async function contextFor(browser, id) {
           player_directory: profiles,
           teams,
           team_members: members,
-          invitations,
+          invitations: invitations.filter(
+            (x) =>
+              id &&
+              (x.player === id ||
+                teams.some((t) => t.id === x.team && t.owner_id === id)),
+          ),
           conversations: rooms,
           messages,
         }[table] || [],
@@ -256,8 +288,17 @@ async function contextFor(browser, id) {
   try {
     const cap = await contextFor(browser, ids.captain);
     const p = cap.page;
-    await p.goto(root + "/jogadores");
+    await p.goto(root);
+    const near = p.getByRole("link", { name: /Encontrar atletas disponíveis/ });
+    await near.waitFor();
+    assert.match(await near.innerText(), /Até 50 km de Tatuí/);
+    await near.click();
     await p.getByRole("heading", { name: "Jogadores", exact: true }).waitFor();
+    assert.equal(new URL(p.url()).searchParams.get("radius"), "50");
+    assert.equal(new URL(p.url()).searchParams.get("available"), "1");
+    assert.equal(new URL(p.url()).searchParams.get("city"), "Tatuí");
+    await p.locator(".directoryPlayer").waitFor();
+    assert.equal(await p.locator(".directoryPlayer").count(), 1);
     await p.getByRole("button", { name: "Abrir menu" }).click();
     await p
       .getByRole("navigation", { name: "Atalhos da conta" })
@@ -365,12 +406,10 @@ async function contextFor(browser, id) {
     assert.match(await p.locator("main").innerText(), /80,00/);
     const athlete = await contextFor(browser, ids.athlete);
     const a = athlete.page;
-    await a.goto(root + "/jogadores");
-    await a.getByRole("heading", { name: "Jogadores", exact: true }).waitFor();
-    await a.getByRole("button", { name: "Abrir menu" }).click();
+    await a.goto(root);
+    await a.getByRole("link", { name: /Disponibilidade e cachê/ }).waitFor();
     await a
-      .getByRole("navigation", { name: "Atalhos da conta" })
-      .getByRole("link", { name: /Propostas/ })
+      .getByRole("link", { name: /Minhas propostas.*1 proposta recebida/ })
       .click();
     await a.getByRole("button", { name: "Aceitar proposta" }).click();
     await a.getByText("Nenhuma proposta no momento").waitFor();
@@ -378,9 +417,56 @@ async function contextFor(browser, id) {
     assert(
       members.some((x) => x.player === ids.athlete && x.team === ids.team),
     );
-    assert.equal(cap.errors.length + athlete.errors.length, 0);
+    // The public profile rate can change, but the agreed amount stays private.
+    profiles[1].fee_cents = 12000;
+    await a.goto(root + "/atleta/atleta");
+    const privatePanel = a.getByLabel("Condições privadas do contrato");
+    await privatePanel
+      .getByText("Teste local, 80 reais por partida.")
+      .waitFor();
+    assert.match(await privatePanel.innerText(), /80,00/);
+    assert.match(await a.locator(".player").innerText(), /120,00/);
+    await p.goto(root + "/painel");
+    await p.getByRole("button", { name: "Contratos" }).click();
+    await p.locator("summary").filter({ hasText: "Atleta Teste" }).click();
+    await p.getByText("Teste local, 80 reais por partida.").waitFor();
+    assert.match(
+      await p.getByLabel("Condições privadas do contrato").innerText(),
+      /80,00/,
+    );
+    const count = dealReads.length;
+    const guest = await contextFor(browser);
+    await guest.page.goto(root + "/atleta/atleta");
+    await guest.page.getByText("Contrato com o time").waitFor();
+    assert.equal(
+      await guest.page.getByLabel("Condições privadas do contrato").count(),
+      0,
+    );
+    profiles.push({
+      ...base,
+      id: ids.outsider,
+      username: "outro",
+      name: "Outro teste",
+      city: "Tatuí",
+      fee_cents: null,
+    });
+    const other = await contextFor(browser, ids.outsider);
+    await other.page.goto(root + "/atleta/atleta");
+    await other.page.getByText("Contrato com o time").waitFor();
+    assert.equal(
+      await other.page.getByLabel("Condições privadas do contrato").count(),
+      0,
+    );
+    assert.equal(dealReads.length, count);
+    assert.equal(
+      cap.errors.length +
+        athlete.errors.length +
+        guest.errors.length +
+        other.errors.length,
+      0,
+    );
     console.log(
-      "OK: captain mobile menu, team switch, carousel/reorder, post/edit/share, recruitment directory, proposal at R$80, athlete accepts, membership updated in mock",
+      "OK: nearby shortcuts, captain mobile menu, team switch, carousel/reorder, post/edit/share, recruitment, proposal at R$80, athlete accepts, private agreed terms visible only to athlete/captain",
     );
   } finally {
     await browser.close();

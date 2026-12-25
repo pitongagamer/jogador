@@ -1764,13 +1764,11 @@ function SendPost({ post }: { post: Row }) {
                   c.run(async () => {
                     const room = await rpc("dm", { player: x.id });
                     await read(
-                      db
-                        .from("messages")
-                        .insert({
-                          actor: c.uid,
-                          room,
-                          body: "/post/" + post.id,
-                        }),
+                      db.from("messages").insert({
+                        actor: c.uid,
+                        room,
+                        body: "/post/" + post.id,
+                      }),
                     );
                     c.tell("Publicação enviada para " + x.name);
                   })
@@ -1926,6 +1924,89 @@ function MediaFeed({ post: p, pending = false }: any) {
     </section>
   );
 }
+function HomeOpportunities() {
+  const c = ctx();
+  const profile = c.teamProfile || c.me;
+  if (!profile) return null;
+  const captain = c.cap(c.teamProfile?.id || c.mine);
+  const place = profile.city && profile.uf;
+  const filter = new URLSearchParams();
+  if (profile.sport) filter.set("sport", profile.sport);
+  if (place) {
+    filter.set("city", profile.city);
+    filter.set("uf", profile.uf);
+    filter.set("radius", "50");
+    filter.set("sort", "distance");
+  }
+  if (captain) filter.set("available", "1");
+  const received = (c.invitations || []).filter(
+    (x: Row) => x.player === c.uid,
+  ).length;
+  const sent = (c.invitations || []).filter(
+    (x: Row) => x.player !== c.uid && c.cap(x.team),
+  ).length;
+  const proposalSummary = received
+    ? received === 1
+      ? "1 proposta recebida"
+      : received + " propostas recebidas"
+    : sent
+      ? sent === 1
+        ? "1 proposta enviada"
+        : sent + " propostas enviadas"
+      : "Nenhuma proposta pendente";
+  return (
+    <section className="opportunityCard" aria-label="Oportunidades">
+      <div>
+        <small>PERTO DE VOCÊ</small>
+        <h2>Encontre sua próxima jogada</h2>
+      </div>
+      <a className="opportunityLink" href={"/jogadores?" + filter.toString()}>
+        <span className="tile">
+          <MapPin size={20} />
+        </span>
+        <span>
+          <strong>
+            {captain
+              ? "Encontrar atletas disponíveis"
+              : "Encontrar jogadores próximos"}
+          </strong>
+          <small>
+            {place
+              ? "Até 50 km de " + profile.city + ", " + profile.uf
+              : "Explore por cidade, posição e modalidade"}
+          </small>
+        </span>
+        <ChevronRight size={18} />
+      </a>
+      <a className="opportunityLink" href="/propostas">
+        <span className="tile">
+          <Trophy size={20} />
+        </span>
+        <span>
+          <strong>Minhas propostas</strong>
+          <small>{proposalSummary}</small>
+        </span>
+        {received ? (
+          <span className="mobileMenuBadge">{received}</span>
+        ) : (
+          <ChevronRight size={18} />
+        )}
+      </a>
+      {!captain && !c.mine && (
+        <a className="opportunityLink" href="/editar">
+          <span className="tile">
+            <Settings size={20} />
+          </span>
+          <span>
+            <strong>Disponibilidade e cachê</strong>
+            <small>Atualize como você quer jogar</small>
+          </span>
+          <ChevronRight size={18} />
+        </a>
+      )}
+    </section>
+  );
+}
 function Feed() {
   const c = ctx(),
     [following, set] = state(false),
@@ -2001,6 +2082,7 @@ function Feed() {
           </div>
         </section>
       )}
+      {!c.page && c.me && <HomeOpportunities />}
       {saved || one ? (
         <h1>{saved ? "Salvos" : "Publicação"}</h1>
       ) : (
@@ -3147,6 +3229,62 @@ function until(m: Row) {
     m.contract_until.split("-").reverse().join("/")
   );
 }
+// Mount this component only for a participant or a current captain.
+function PrivateDeal({ m }: { m: Row }) {
+  const c = ctx();
+  const scope = "agreed-fee:" + c.uid + ":" + m.id;
+  const resource = useRows(
+    scope + ":" + c.revision,
+    () =>
+      read(
+        db
+          .from("agreed_fees")
+          .select("fee_cents,terms,agreed_at")
+          .eq("membership", m.id),
+      ),
+    scope,
+  );
+  const deal = resource.value?.[0];
+  return (
+    <div className="privateDeal" aria-label="Condições privadas do contrato">
+      <div className="spread">
+        <strong>Condições acertadas</strong>
+        <small>Privado</small>
+      </div>
+      <small>Visível somente ao atleta e aos capitães do time.</small>
+      {resource.error ? (
+        <ReadFailure
+          title="Não foi possível consultar o acordo"
+          retry={resource.retry}
+        />
+      ) : !resource.value ? (
+        <Loading />
+      ) : !deal ? (
+        <small>Nenhum cachê ou condição foi registrado neste vínculo.</small>
+      ) : (
+        <>
+          <b>{feeLabel(deal.fee_cents)}</b>
+          {deal.terms ? (
+            <p className="dealTerms">{deal.terms}</p>
+          ) : (
+            <small>Sem condições adicionais.</small>
+          )}
+          {deal.agreed_at && <small>Aceito em {when(deal.agreed_at)}</small>}
+          <small>
+            O cachê da ficha pública pode mudar. Aqui fica registrado o acordo
+            aceito, sem pagamento pelo aplicativo.
+          </small>
+        </>
+      )}
+    </div>
+  );
+}
+function AuthorizedDeal({ m }: { m: Row }) {
+  const c = ctx();
+  return c.uid && (m.player === c.uid || c.cap(m.team)) ? (
+    <PrivateDeal key={c.uid + ":" + m.id} m={m} />
+  ) : null;
+}
 function Contract({ p }: any) {
   const c = ctx(),
     m = c.current(p.id);
@@ -3160,6 +3298,7 @@ function Contract({ p }: any) {
           </a>
           <small>Entrada em {when(m.joined)}</small>
           <strong>{until(m)}</strong>
+          <AuthorizedDeal m={m} />
         </>
       ) : (
         <small>Sem time · Nenhum contrato ativo</small>
@@ -3245,17 +3384,22 @@ function Pro() {
 }
 function RecordEditor({ m, contract }: any) {
   const c = ctx(),
-    [marks, change] = state<number[]>(m.skills || [5, 5, 5, 5, 5]);
+    [marks, change] = state<number[]>(m.skills || [5, 5, 5, 5, 5]),
+    [expanded, setExpanded] = state(false);
   const can = contract
     ? c.cap(m.team)
     : m.player !== c.uid &&
       c.mine === m.team &&
       ["Técnico", "Capitão"].includes(c.current(c.uid)?.role);
   return (
-    <details className="record">
+    <details
+      className="record"
+      onToggle={(e) => setExpanded(e.currentTarget.open)}
+    >
       <summary>
         {c.player(m.player)?.name} · {contract ? until(m) : rating(m)}
       </summary>
+      {contract && expanded && <AuthorizedDeal m={m} />}
       {!can ? (
         <p>
           {!contract && m.player === c.uid
