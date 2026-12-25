@@ -9,6 +9,7 @@ try {
   await db.exec(fs.readFileSync("supabase/002_clubes.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/003_social.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/004_team_social.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/005_recruitment_guard.sql", "utf8"));
 } catch (e) {
   console.error(e.message, e.position);
   process.exit(1);
@@ -130,7 +131,22 @@ assert.equal(
     .fee_cents,
   0,
 );
+await login(extra);
+await sql("update profiles set availability='Indisponível' where id=$1", [
+  extra,
+]);
 await login(users[0]);
+await assert.rejects(
+  act("invite", { team: teams[0], player: extra, fee: 0, until: "2099-01-01" }),
+  /indisponível/,
+);
+await login(extra);
+await sql("update profiles set availability='Livre' where id=$1", [extra]);
+await login(users[0]);
+await assert.rejects(
+  act("invite", { team: teams[0], player: extra, fee: 0 }),
+  /data válida/,
+);
 await assert.rejects(
   act("invite", { team: teams[0], player: extra, fee: 100 }),
 );

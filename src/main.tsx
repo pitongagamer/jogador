@@ -38,6 +38,8 @@ import {
   Camera,
   Settings,
   Flag,
+  Menu,
+  X,
 } from "lucide-react";
 import {
   LineChart,
@@ -55,6 +57,7 @@ import {
   form,
   pic,
   upload,
+  validateMedia,
   loadAll,
   sports,
   positions,
@@ -115,7 +118,20 @@ function App() {
     [msg, tell] = state(""),
     [busy, setBusy] = state(false),
     [fault, fail] = state(false),
-    [publisher, setPublisher] = state("");
+    [publisher, setPublisher] = state(""),
+    [mobileMenu, openMobileMenu] = state(false);
+  const actionLock = React.useRef(false);
+  effect(() => {
+    openMobileMenu(false);
+  }, [url]);
+  effect(() => {
+    if (!mobileMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") openMobileMenu(false);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [mobileMenu]);
   const uid = session?.user.id || "",
     refresh = () => rev((x) => x + 1);
   function report(e: any) {
@@ -199,7 +215,8 @@ function App() {
     };
   }, [uid]);
   async function run(fn: () => Promise<any>) {
-    if (busy) return;
+    if (actionLock.current) return;
+    actionLock.current = true;
     setBusy(true);
     tell("");
     try {
@@ -208,6 +225,7 @@ function App() {
     } catch (e) {
       report(e);
     } finally {
+      actionLock.current = false;
       setBusy(false);
     }
   }
@@ -346,23 +364,28 @@ function App() {
               jogador<span>.</span>
             </a>
             <div className="row">
-              <a href="/explorar" className="round">
+              <a
+                href="/explorar"
+                className="round headerSearch"
+                aria-label="Buscar"
+              >
                 <Search />
               </a>
               {me ? (
                 <>
-                  <a href="/avisos" className="round">
+                  <a href="/avisos" className="round" aria-label="Avisos">
                     <Bell />
                     {data.notifications?.some((x: Row) => !x.seen) && <i />}
                   </a>
                   <a
                     href={teamProfile ? "/times/" + teamProfile.slug : href(me)}
+                    aria-label="Perfil ativo"
                   >
                     <Avatar p={activeProfile} />
                   </a>
                   {data.teams?.some((t: Row) => cap(t.id)) && (
                     <select
-                      className="profileSwitcher"
+                      className="profileSwitcher desktopProfileSwitcher"
                       aria-label="Alternar perfil"
                       value={teamProfile?.id || ""}
                       onChange={(e) => switchProfile(e.target.value)}
@@ -377,6 +400,16 @@ function App() {
                         ))}
                     </select>
                   )}
+                  <button
+                    type="button"
+                    className="mobileMenuButton round"
+                    aria-expanded={mobileMenu}
+                    aria-controls="mobileShortcutMenu"
+                    aria-label={mobileMenu ? "Fechar menu" : "Abrir menu"}
+                    onClick={() => openMobileMenu((v) => !v)}
+                  >
+                    {mobileMenu ? <X /> : <Menu />}
+                  </button>
                 </>
               ) : (
                 <>
@@ -389,6 +422,91 @@ function App() {
             </div>
           </div>
         </header>
+        {me && mobileMenu && (
+          <>
+            <button
+              className="mobileMenuScrim"
+              aria-label="Fechar menu de atalhos"
+              onClick={() => openMobileMenu(false)}
+            />
+            <div
+              id="mobileShortcutMenu"
+              className="mobileShortcutMenu"
+              role="navigation"
+              aria-label="Atalhos da conta"
+            >
+              <div className="spread">
+                <Person p={activeProfile} />
+                <small>
+                  {teamProfile ? "Perfil do time" : "Perfil pessoal"}
+                </small>
+              </div>
+              {data.teams?.some((t: Row) => cap(t.id)) && (
+                <label>
+                  Alternar perfil
+                  <select
+                    aria-label="Alternar perfil no celular"
+                    value={teamProfile?.id || ""}
+                    onChange={(e) => {
+                      switchProfile(e.target.value);
+                      openMobileMenu(false);
+                    }}
+                  >
+                    <option value="">Meu perfil pessoal</option>
+                    {data.teams
+                      .filter((t: Row) => cap(t.id))
+                      .map((t: Row) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} · time
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
+              <a href={href(me)}>
+                <UserRound /> Meu perfil pessoal
+              </a>
+              <a href={teamProfile ? "/painel/" + teamProfile.slug : "/painel"}>
+                <Shield />{" "}
+                {teamProfile || mine
+                  ? "Painel do time"
+                  : data.plan === "ADM"
+                    ? "Painel ADM"
+                    : "Jogador Pro"}
+              </a>
+              <a href="/propostas">
+                <Trophy /> Propostas{" "}
+                {(data.invitations || []).filter((x: Row) => x.player === uid)
+                  .length > 0 && (
+                  <span className="mobileMenuBadge">
+                    {
+                      data.invitations.filter((x: Row) => x.player === uid)
+                        .length
+                    }
+                  </span>
+                )}
+              </a>
+              <a href="/salvos">
+                <Bookmark /> Publicações salvas
+              </a>
+              <a href="/desafios">
+                <CalendarDays /> Agenda de jogos
+              </a>
+              <a href="/explorar">
+                <Compass /> Explorar rede
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  openMobileMenu(false);
+                  run(() => read(db.auth.signOut()));
+                }}
+              >
+                <LogOut /> Sair
+              </button>
+            </div>
+          </>
+        )}
         <div className="layout">
           <nav>
             {me && (
@@ -1009,6 +1127,8 @@ function PostForm() {
 }
 function PostEditor({ previous }: { previous?: Row }) {
   const c = ctx();
+  const mediaInput = React.useRef<HTMLInputElement>(null),
+    trackInput = React.useRef<HTMLInputElement>(null);
   const [files, setFiles] = state<File[]>([]),
     [urls, setUrls] = state<string[]>([]),
     [author, setAuthor] = state(
@@ -1067,6 +1187,28 @@ function PostEditor({ previous }: { previous?: Row }) {
               throw Error("Adicione uma foto ou vídeo.");
             if (author && !c.cap(author))
               throw Error("Você não administra este time.");
+            // Validate the entire selection before any network uploads.
+            if (
+              track &&
+              (!d.rights ||
+                !track.size ||
+                track.size > 12 * 1048576 ||
+                ![
+                  "audio/mpeg",
+                  "audio/mp4",
+                  "audio/ogg",
+                  "audio/wav",
+                  "audio/x-wav",
+                  "audio/webm",
+                  "audio/aac",
+                ].includes(track.type))
+            )
+              throw Error(
+                !d.rights
+                  ? "Confirme que você tem autorização para usar a faixa."
+                  : "Áudio incompatível ou maior que 12 MB.",
+              );
+            await Promise.all(files.map((f) => validateMedia(f, "", true)));
             const items = files.length
               ? await Promise.all(
                   files.map(async (f) => ({
@@ -1077,23 +1219,6 @@ function PostEditor({ previous }: { previous?: Row }) {
               : current;
             let soundtrack = keepTrack ? previous?.soundtrack : null;
             if (track) {
-              if (!d.rights)
-                throw Error(
-                  "Confirme que você tem autorização para usar a faixa.",
-                );
-              if (
-                track.size > 12 * 1048576 ||
-                ![
-                  "audio/mpeg",
-                  "audio/mp4",
-                  "audio/ogg",
-                  "audio/wav",
-                  "audio/x-wav",
-                  "audio/webm",
-                  "audio/aac",
-                ].includes(track.type)
-              )
-                throw Error("Áudio incompatível ou maior que 12 MB.");
               soundtrack =
                 c.uid +
                 "/" +
@@ -1165,6 +1290,7 @@ function PostEditor({ previous }: { previous?: Row }) {
           <small>Até 5 arquivos · vídeos de até 90 s</small>
           <input
             type="file"
+            ref={mediaInput}
             multiple
             accept={imageTypes + ",video/mp4,video/webm"}
             onChange={(e) => setSelection(e.target.files)}
@@ -1197,9 +1323,77 @@ function PostEditor({ previous }: { previous?: Row }) {
           ))}
         </div>
         {files.length > 0 && (
-          <button className="btn" type="button" onClick={() => setFiles([])}>
-            Limpar seleção
-          </button>
+          <>
+            <small>
+              {files.length}{" "}
+              {files.length === 1
+                ? "arquivo selecionado"
+                : "arquivos selecionados"}
+              . Organize a ordem do carrossel.
+            </small>
+            <div className="mediaOrder">
+              {files.map((file, i) => (
+                <div className="spread" key={i + "-" + file.name}>
+                  <small>
+                    {i + 1}. {file.name}
+                  </small>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-label={"Mover mídia " + (i + 1) + " para trás"}
+                      disabled={i === 0}
+                      onClick={() =>
+                        setFiles((prev) => {
+                          const next = [...prev];
+                          [next[i - 1], next[i]] = [next[i], next[i - 1]];
+                          return next;
+                        })
+                      }
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-label={"Mover mídia " + (i + 1) + " para frente"}
+                      disabled={i === files.length - 1}
+                      onClick={() =>
+                        setFiles((prev) => {
+                          const next = [...prev];
+                          [next[i + 1], next[i]] = [next[i], next[i + 1]];
+                          return next;
+                        })
+                      }
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-label={"Remover mídia " + (i + 1)}
+                      onClick={() => {
+                        setFiles((prev) => prev.filter((_, j) => j !== i));
+                        if (mediaInput.current) mediaInput.current.value = "";
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button
+              className="btn"
+              type="button"
+              onClick={() => {
+                setFiles([]);
+                if (mediaInput.current) mediaInput.current.value = "";
+              }}
+            >
+              Limpar seleção
+            </button>
+          </>
         )}
         <label>
           Enquadramento
@@ -1229,6 +1423,7 @@ function PostEditor({ previous }: { previous?: Row }) {
           Trilha sonora (opcional)
           <input
             type="file"
+            ref={trackInput}
             accept="audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/x-wav,audio/webm,audio/aac"
             onChange={(e) => setTrack(e.target.files?.[0])}
           />
@@ -1240,7 +1435,13 @@ function PostEditor({ previous }: { previous?: Row }) {
               ou autorização para publicar esta faixa.
             </label>
             {trackUrl && <audio controls src={trackUrl} />}
-            <button type="button" onClick={() => setTrack(undefined)}>
+            <button
+              type="button"
+              onClick={() => {
+                setTrack(undefined);
+                if (trackInput.current) trackInput.current.value = "";
+              }}
+            >
               Remover nova trilha
             </button>
           </>
@@ -1257,6 +1458,7 @@ function PostEditor({ previous }: { previous?: Row }) {
         )}
         <textarea
           name="caption"
+          aria-label="Legenda da publicação"
           defaultValue={previous?.caption || ""}
           placeholder="Escreva uma legenda…"
           maxLength={2000}
@@ -2121,6 +2323,14 @@ function Team() {
       </section>
       {admin && (
         <section>
+          <div className="row teamRecruitLinks">
+            <a className="btn green" href="/jogadores?available=1">
+              <Users size={18} /> Buscar jogadores
+            </a>
+            <a className="btn" href="/propostas">
+              <Trophy size={18} /> Propostas
+            </a>
+          </div>
           <details>
             <summary>Editar dados do time</summary>
             <TeamForm t={t} />

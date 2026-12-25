@@ -63,7 +63,7 @@ export async function read(req: any): Promise<any> {
 export const rpc = (op: string, d: Row) => read(db.rpc("action", { op, d }));
 export const pic = (s: string) =>
   db.storage.from("media").getPublicUrl(s).data.publicUrl;
-export async function upload(file: File, id: string, room = "", video = false) {
+export async function validateMedia(file: File, room = "", video = false) {
   if (!file?.size) throw Error("Selecione um arquivo.");
   if (
     ![
@@ -77,17 +77,34 @@ export async function upload(file: File, id: string, room = "", video = false) {
     throw Error("Verifique o formato e o tamanho do arquivo.");
   if (file.type.startsWith("video")) {
     const el = document.createElement("video");
-    el.src = URL.createObjectURL(file);
+    const url = URL.createObjectURL(file);
+    el.preload = "metadata";
     try {
       await new Promise((ok, no) => {
-        el.onloadedmetadata = () =>
+        const timeout = setTimeout(
+          () => no(Error("Não foi possível ler a duração do vídeo.")),
+          10000,
+        );
+        el.onloadedmetadata = () => {
+          clearTimeout(timeout);
           el.duration <= 90 ? ok(true) : no(Error("Envie até 90 segundos."));
-        el.onerror = () => no(Error("Vídeo incompatível."));
+        };
+        el.onerror = () => {
+          clearTimeout(timeout);
+          no(Error("Vídeo incompatível."));
+        };
+        el.src = url;
       });
     } finally {
-      URL.revokeObjectURL(el.src);
+      el.onloadedmetadata = null;
+      el.onerror = null;
+      el.removeAttribute("src");
+      URL.revokeObjectURL(url);
     }
   }
+}
+export async function upload(file: File, id: string, room = "", video = false) {
+  await validateMedia(file, room, video);
   const path =
     (room ? room + "/" : "") +
     id +

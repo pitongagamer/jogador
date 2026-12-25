@@ -28,7 +28,7 @@ Em produção, configurar MP_ACCESS_TOKEN (Mercado Pago) e SUPABASE_SECRET_KEY (
 
 ## 6. Atualização social (homologação)
 
-A versão requer as migrações `supabase/003_social.sql` e `supabase/004_team_social.sql`, na ordem, depois de 002. Não execute novamente uma migração já aplicada. Faça backup e teste primeiro em banco separado. Sem essas migrações a interface nova não está pronta para produção.
+A versão requer as migrações `supabase/003_social.sql` `supabase/004_team_social.sql` e `supabase/005_recruitment_guard.sql`, na ordem, depois de 002. Não execute novamente uma migração já aplicada. Faça backup e teste primeiro em banco separado. Sem essas migrações a interface nova não está pronta para produção.
 
 Na mesma conta, capitães alternam entre seu perfil pessoal e o do clube no cabeçalho. As publicações do time têm autoria própria; os torcedores seguem clubes independentemente de seguir atletas. Encontre atletas livres em Explorar, filtre pelo cachê, envie propostas no perfil e gerencie em Propostas. O cachê em R$ é separado do valor virtual J$ e do plano Pro; pagamentos são acordados entre as partes.
 
@@ -46,3 +46,6 @@ A base local de municípios e a licença estão em `public/data/`.
 Teste de interface opcional, usando dados fictícios e sem enviar nada ao Supabase:
 com Playwright e Chromium instalados, execute `npm run dev -- --port 4173` e,
 em outro terminal, `node tests/directory-browser.cjs`.
+
+O roteiro `node tests/journey-browser.cjs` simula capitão, troca de perfil,
+proposta de contratação e aceite do atleta usando apenas respostas fictícias.

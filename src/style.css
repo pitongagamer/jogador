@@ -1264,3 +1264,106 @@ audio {
   color: #415c4c;
   flex-shrink: 0;
 }
+/* Full account navigation on phones, without crowding the bottom bar. */
+.mobileMenuButton,
+.mobileMenuScrim,
+.mobileShortcutMenu {
+  display: none;
+}
+.teamRecruitLinks {
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  header .desktopProfileSwitcher,
+  header .headerSearch {
+    display: none;
+  }
+  .mobileMenuButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+  }
+  .mobileMenuScrim {
+    display: block;
+    position: fixed;
+    inset: 64px 0 0;
+    z-index: 6;
+    background: #101b1980;
+  }
+  .mobileShortcutMenu {
+    display: grid;
+    gap: 8px;
+    position: fixed;
+    z-index: 7;
+    top: 72px;
+    right: 10px;
+    left: 10px;
+    width: min(380px, calc(100vw - 20px));
+    margin-left: auto;
+    max-height: calc(100dvh - 88px);
+    overflow-y: auto;
+    padding: 16px;
+    border-radius: 18px;
+    background: white;
+    box-shadow: 0 15px 50px #14211f30;
+    border: 1px solid var(--border);
+  }
+  .mobileShortcutMenu > a,
+  .mobileShortcutMenu > button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 8px;
+    border-radius: 10px;
+    text-align: left;
+    font-size: 15px;
+  }
+  .mobileShortcutMenu > a:hover,
+  .mobileShortcutMenu > button:hover {
+    background: #e4edde;
+  }
+  .mobileShortcutMenu > a svg,
+  .mobileShortcutMenu > button svg {
+    width: 20px;
+  }
+  .mobileShortcutMenu > .spread {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+  .mobileShortcutMenu label {
+    display: grid;
+    gap: 5px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .mobileMenuBadge {
+    margin-left: auto;
+    background: var(--lime);
+    color: var(--ink);
+    border-radius: 99px;
+    min-width: 24px;
+    text-align: center;
+  }
+}
+.mediaOrder {
+  display: grid;
+  gap: 6px;
+}
+.mediaOrder > div {
+  border: 1px solid var(--border);
+  padding: 8px;
+  border-radius: 12px;
+}
+.mediaOrder small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mediaOrder .row {
+  gap: 5px;
+  flex-shrink: 0;
+}
+.mediaOrder .btn {
+  padding: 7px 11px;
+  font-size: 15px;
+}
