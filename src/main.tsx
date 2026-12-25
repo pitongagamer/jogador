@@ -1,10 +1,20 @@
 import { AuthScreen } from "./AuthScreen";
+import { safeReturnPath } from "./authPolicy.mjs";
+import {
+  normalize,
+  resolveCity,
+  cityIndex,
+  cityKey,
+  distanceKm,
+} from "./playerDirectory.mjs";
 import { Photo, type Crop } from "./Photo";
 import React, {
   useState as state,
   useEffect as effect,
   createContext,
   useContext,
+  lazy,
+  Suspense,
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -36,15 +46,15 @@ import {
   Camera,
   Settings,
   Flag,
+  Clapperboard,
+  VolumeX,
+  Volume2,
+  ChevronUp,
+  ChevronDown,
+  Play,
+  Menu,
+  X,
 } from "lucide-react";
-import {
-  LineChart,
-  Line,
-  Tooltip,
-  ResponsiveContainer,
-  XAxis,
-  YAxis,
-} from "recharts";
 import {
   db,
   go,
@@ -53,20 +63,31 @@ import {
   form,
   pic,
   upload,
+  validateMedia,
   loadAll,
   sports,
   positions,
   states,
-  profile,
   date,
   href,
   type Row,
 } from "./core";
 import "./style.css";
+const PlayersDirectory = lazy(() => import("./PlayersDirectory"));
+const MarketChart = lazy(() => import("./MarketChart"));
 const C = createContext<Row>({});
 const ctx = () => useContext(C);
 const find = (list: Row[], id: string) => list?.find((x) => x.id === id);
 const options = (xs: string[]) => xs.map((x) => <option key={x}>{x}</option>);
+const feeLabel = (x: number | null | undefined) =>
+  x == null
+    ? "Valor a combinar"
+    : x === 0
+      ? "Joga gratuitamente"
+      : (x / 100).toLocaleString("pt-BR", {
+          style: "currency",
+          currency: "BRL",
+        }) + " por jogo";
 const money = (x: number) => "J$ " + Number(x).toLocaleString("pt-BR");
 const when = (s: string) => new Date(s).toLocaleDateString("pt-BR");
 const navigate = (e: any) => {
@@ -76,35 +97,105 @@ const navigate = (e: any) => {
     go(a.pathname + a.search);
   }
 };
-function useRows(key: string, fn: () => Promise<any>) {
-  const [value, set] = state<any>(null),
-    { report } = ctx();
+function useRows(key: string, fn: () => Promise<any>, scope = key) {
+  const [result, setResult] = state<{
+    scope: string;
+    value: any;
+    error: boolean;
+    loading: boolean;
+  }>({ scope, value: null, error: false, loading: true });
+  const [attempt, setAttempt] = state(0);
   effect(() => {
     let active = true;
-    fn()
-      .then((d) => active && set(d))
-      .catch((e) => {
-        if (active) {
-          report(e);
-          set([]);
-        }
+    setResult((previous) => ({
+      scope,
+      value: previous.scope === scope ? previous.value : null,
+      error: false,
+      loading: true,
+    }));
+    Promise.resolve()
+      .then(fn)
+      .then((value) => {
+        if (active) setResult({ scope, value, error: false, loading: false });
+      })
+      .catch(() => {
+        if (active)
+          setResult({ scope, value: null, error: true, loading: false });
       });
     return () => {
       active = false;
     };
-  }, [key]);
-  return value;
+  }, [key, scope, attempt]);
+  return {
+    ...(result.scope === scope
+      ? result
+      : { value: null, error: false, loading: true }),
+    retry: () => setAttempt((v) => v + 1),
+  };
+}
+class ChunkBoundary extends React.Component<
+  { children: React.ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? (
+      <ReadFailure
+        title="Não foi possível carregar este recurso"
+        retry={() => location.reload()}
+      />
+    ) : (
+      this.props.children
+    );
+  }
 }
 function App() {
   const [session, setSession] = state<any>(undefined),
     [url, setUrl] = state(location.pathname + location.search),
-    [data, setData] = state<Row>({}),
+    [storedData, setData] = state<Row>({}),
     [revision, rev] = state(0),
+    [globalRevision, globalRev] = state(0),
     [msg, tell] = state(""),
     [busy, setBusy] = state(false),
-    [fault, fail] = state(false);
+    [fault, fail] = state(false),
+    [publisher, setPublisher] = state(""),
+    [mobileMenu, openMobileMenu] = state(false);
+  const actionLock = React.useRef(false);
+  effect(() => {
+    openMobileMenu(false);
+  }, [url]);
+  effect(() => {
+    if (!mobileMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") openMobileMenu(false);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [mobileMenu]);
   const uid = session?.user.id || "",
-    refresh = () => rev((x) => x + 1);
+    refresh = () => {
+      rev((x) => x + 1);
+      globalRev((x) => x + 1);
+    };
+  const data = storedData.uid === uid ? storedData : {};
+  const path = url.split("?")[0],
+    [, page, sub] = path.split("/");
+  const guest =
+    [
+      "",
+      "explorar",
+      "jogadores",
+      "atleta",
+      "times",
+      "post",
+      "entrar",
+      "cadastro",
+      "desafios",
+    ].includes(page) && path !== "/times/novo";
+  const authOnly = !uid && (!guest || ["entrar", "cadastro"].includes(page));
   function report(e: any) {
     tell(
       e.code === "23505"
@@ -149,7 +240,7 @@ function App() {
     };
   }, []);
   effect(() => {
-    if (session === undefined) return;
+    if (session === undefined || authOnly) return;
     let active = true;
     fail(false);
     loadAll(uid)
@@ -165,7 +256,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [uid, revision, session === undefined]);
+  }, [uid, globalRevision, session === undefined, authOnly]);
   effect(() => {
     if (!uid) return;
     let ch = db.channel("alerts" + uid);
@@ -185,22 +276,23 @@ function App() {
       db.removeChannel(ch);
     };
   }, [uid]);
-  async function run(fn: () => Promise<any>) {
-    if (busy) return;
+  async function run(fn: () => Promise<any>, reloadGlobals = true) {
+    if (actionLock.current) return;
+    actionLock.current = true;
     setBusy(true);
     tell("");
     try {
       await fn();
-      refresh();
+      if (reloadGlobals) refresh();
+      else rev((x) => x + 1);
     } catch (e) {
       report(e);
     } finally {
+      actionLock.current = false;
       setBusy(false);
     }
   }
-  const path = url.split("?")[0],
-    [, page, sub] = path.split("/"),
-    player = (id: string) => find(data.athletes, id),
+  const player = (id: string) => find(data.athletes, id),
     team = (id: string) => find(data.teams, id),
     me = player(uid);
   const members = (id: string) =>
@@ -213,9 +305,19 @@ function App() {
       !!id &&
       (team(id)?.owner_id === uid ||
         members(id).some((x: Row) => x.player === uid && x.role === "Capitão"));
+  const teamProfile = publisher && cap(publisher) ? team(publisher) : undefined;
+  const activeProfile = teamProfile || me;
+  effect(() => {
+    setPublisher("");
+  }, [uid]);
+  const switchProfile = (id: string) => {
+    setPublisher(id);
+    if (id) go("/times/" + team(id)?.slug);
+    else if (me) go(href(me));
+  };
   const versus = (h: Row) => team(h.home)?.name + " × " + team(h.away)?.name;
   const requireUser = () => {
-    if (!me) go("/entrar");
+    if (!me) go("/entrar?voltar=" + encodeURIComponent(safeReturnPath(url)));
     return !!me;
   };
   const value = {
@@ -231,71 +333,82 @@ function App() {
     player,
     page,
     sub,
+    url,
     refresh,
     run,
     report,
     busy,
     tell,
+    msg,
     revision,
     requireUser,
+    teamProfile,
+    activeProfile,
+    switchProfile,
   };
   const links = [
     ["", "Início", Home],
     ["explorar", "Explorar", Compass],
+    ["jogadores", "Jogadores", Users],
     ["times", "Times", Shield],
     ["desafios", "Jogos", CalendarDays],
     ["mensagens", "Mensagens", MessagesSquare],
+    ["propostas", "Propostas", Trophy],
     ["salvos", "Salvos", Bookmark],
   ];
-  const guest =
-    [
-      "",
-      "explorar",
-      "atleta",
-      "times",
-      "post",
-      "entrar",
-      "cadastro",
-      "desafios",
-    ].includes(page) && path != "/times/novo";
   const ready = data.uid === uid && session !== undefined;
-  const content = !ready ? (
-    fault ? (
-      <button onClick={refresh}>Tentar novamente</button>
+  const content =
+    session !== undefined && authOnly ? (
+      <Auth />
+    ) : session !== undefined && page === "senha" ? (
+      <Auth />
+    ) : !ready ? (
+      fault ? (
+        <ReadFailure
+          title="Não foi possível carregar o Jogador"
+          retry={refresh}
+        />
+      ) : (
+        <Loading />
+      )
+    ) : (uid && !me) || (uid && page === "editar") ? (
+      <Onboarding />
+    ) : page === "pro" || page === "painel" ? (
+      <ClubMenu />
+    ) : page === "atleta" ? (
+      <Player />
+    ) : page === "jogadores" ? (
+      <Suspense fallback={<Loading />}>
+        <PlayersDirectory
+          athletes={data.athletes || []}
+          teams={data.teams || []}
+          memberships={data.team_members || []}
+          me={me}
+        />
+      </Suspense>
+    ) : page === "explorar" ? (
+      <Explore />
+    ) : page === "postar" ? (
+      <PostForm />
+    ) : page === "times" ? (
+      sub === "novo" ? (
+        <TeamForm />
+      ) : sub ? (
+        <Team />
+      ) : (
+        <Explore clubs />
+      )
+    ) : page === "desafios" ? (
+      <Games />
+    ) : page === "mensagens" ? (
+      <Inbox />
+    ) : page === "propostas" ? (
+      <Offers />
+    ) : page === "avisos" ? (
+      <Notices />
     ) : (
-      <Loading />
-    )
-  ) : page === "senha" && uid ? (
-    <Auth />
-  ) : (uid && !me) || (uid && page === "editar") ? (
-    <Onboarding />
-  ) : !uid && (!guest || ["entrar", "cadastro"].includes(page)) ? (
-    <Auth />
-  ) : page === "pro" || page === "painel" ? (
-    <ClubMenu />
-  ) : page === "atleta" ? (
-    <Player />
-  ) : page === "explorar" ? (
-    <Explore />
-  ) : page === "postar" ? (
-    <PostForm />
-  ) : page === "times" ? (
-    sub === "novo" ? (
-      <TeamForm />
-    ) : sub ? (
-      <Team />
-    ) : (
-      <Explore clubs />
-    )
-  ) : page === "desafios" ? (
-    <Games />
-  ) : page === "mensagens" ? (
-    <Inbox />
-  ) : page === "avisos" ? (
-    <Notices />
-  ) : (
-    <Feed />
-  );
+      <Feed />
+    );
   return (
     <C.Provider value={value}>
       <div onClick={navigate}>
@@ -306,22 +419,75 @@ function App() {
               jogador<span>.</span>
             </a>
             <div className="row">
-              <a href="/explorar" className="round">
+              <a
+                href="/explorar"
+                className="round headerSearch"
+                aria-label="Buscar"
+              >
                 <Search />
               </a>
               {me ? (
                 <>
-                  <a href="/avisos" className="round">
+                  <a href="/avisos" className="round" aria-label="Avisos">
                     <Bell />
                     {data.notifications?.some((x: Row) => !x.seen) && <i />}
                   </a>
-                  <a href={href(me)}>
-                    <Avatar p={me} />
+                  <a
+                    href={teamProfile ? "/times/" + teamProfile.slug : href(me)}
+                    aria-label="Perfil ativo"
+                  >
+                    <Avatar p={activeProfile} />
                   </a>
+                  {data.teams?.some((t: Row) => cap(t.id)) && (
+                    <select
+                      className="profileSwitcher desktopProfileSwitcher"
+                      aria-label="Alternar perfil"
+                      value={teamProfile?.id || ""}
+                      onChange={(e) => switchProfile(e.target.value)}
+                    >
+                      <option value="">Meu perfil</option>
+                      {data.teams
+                        .filter((t: Row) => cap(t.id))
+                        .map((t: Row) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    className="mobileMenuButton round"
+                    aria-expanded={mobileMenu}
+                    aria-controls="mobileShortcutMenu"
+                    aria-label={mobileMenu ? "Fechar menu" : "Abrir menu"}
+                    onClick={() => openMobileMenu((v) => !v)}
+                  >
+                    {mobileMenu ? <X /> : <Menu />}
+                  </button>
                 </>
+              ) : uid ? (
+                <div className="row">
+                  <small className="signedInPending">Seu perfil</small>
+                  <button
+                    type="button"
+                    onClick={() => run(() => read(db.auth.signOut()))}
+                  >
+                    Sair
+                  </button>
+                </div>
               ) : (
                 <>
-                  <a href="/entrar">Entrar</a>
+                  <a
+                    href={
+                      page && !["entrar", "cadastro"].includes(page)
+                        ? "/entrar?voltar=" +
+                          encodeURIComponent(safeReturnPath(url))
+                        : "/entrar"
+                    }
+                  >
+                    Entrar
+                  </a>
                   <a href="/cadastro" className="btn green">
                     Criar conta <ArrowUpRight size={16} />
                   </a>
@@ -330,6 +496,91 @@ function App() {
             </div>
           </div>
         </header>
+        {me && mobileMenu && (
+          <>
+            <button
+              className="mobileMenuScrim"
+              aria-label="Fechar menu de atalhos"
+              onClick={() => openMobileMenu(false)}
+            />
+            <div
+              id="mobileShortcutMenu"
+              className="mobileShortcutMenu"
+              role="navigation"
+              aria-label="Atalhos da conta"
+            >
+              <div className="spread">
+                <Person p={activeProfile} />
+                <small>
+                  {teamProfile ? "Perfil do time" : "Perfil pessoal"}
+                </small>
+              </div>
+              {data.teams?.some((t: Row) => cap(t.id)) && (
+                <label>
+                  Alternar perfil
+                  <select
+                    aria-label="Alternar perfil no celular"
+                    value={teamProfile?.id || ""}
+                    onChange={(e) => {
+                      switchProfile(e.target.value);
+                      openMobileMenu(false);
+                    }}
+                  >
+                    <option value="">Meu perfil pessoal</option>
+                    {data.teams
+                      .filter((t: Row) => cap(t.id))
+                      .map((t: Row) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} · time
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
+              <a href={href(me)}>
+                <UserRound /> Meu perfil pessoal
+              </a>
+              <a href={teamProfile ? "/painel/" + teamProfile.slug : "/painel"}>
+                <Shield />{" "}
+                {teamProfile || mine
+                  ? "Painel do time"
+                  : data.plan === "ADM"
+                    ? "Painel ADM"
+                    : "Jogador Pro"}
+              </a>
+              <a href="/propostas">
+                <Trophy /> Propostas{" "}
+                {(data.invitations || []).filter((x: Row) => x.player === uid)
+                  .length > 0 && (
+                  <span className="mobileMenuBadge">
+                    {
+                      data.invitations.filter((x: Row) => x.player === uid)
+                        .length
+                    }
+                  </span>
+                )}
+              </a>
+              <a href="/salvos">
+                <Bookmark /> Publicações salvas
+              </a>
+              <a href="/desafios">
+                <CalendarDays /> Agenda de jogos
+              </a>
+              <a href="/explorar">
+                <Compass /> Explorar rede
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  openMobileMenu(false);
+                  run(() => read(db.auth.signOut()));
+                }}
+              >
+                <LogOut /> Sair
+              </button>
+            </div>
+          </>
+        )}
         <div className="layout">
           <nav>
             {me && (
@@ -361,20 +612,39 @@ function App() {
                   <UserRound />
                   Meu perfil
                 </a>
+                {teamProfile && (
+                  <a href={"/painel/" + teamProfile.slug}>
+                    <Shield /> Gestão do time
+                  </a>
+                )}
                 <button onClick={() => run(() => read(db.auth.signOut()))}>
                   <LogOut /> Sair
                 </button>
               </>
             )}
           </nav>
-          <main key={url}>{content}</main>
+          <main key={url}>
+            {ready && fault && (
+              <ReadFailure
+                title="Não foi possível atualizar os dados. Exibindo a última versão."
+                retry={refresh}
+              />
+            )}{" "}
+            {content}
+          </main>
           <aside>
             {me ? (
               <section>
-                <Person p={me} />
-                <AthleteInfo p={me} compact />
-                <h2>{money(me.worth)}</h2>
-                <a href={href(me)}>Ver ficha completa ↗</a>
+                <Person p={activeProfile} />
+                {teamProfile ? (
+                  <a href={"/painel/" + teamProfile.slug}>Gerenciar time ↗</a>
+                ) : (
+                  <>
+                    <AthleteInfo p={me} compact />
+                    <h2>{money(me.worth)}</h2>
+                    <a href={href(me)}>Ver ficha completa ↗</a>
+                  </>
+                )}
               </section>
             ) : (
               <section className="join">
@@ -410,10 +680,10 @@ function App() {
         <footer>
           {[
             links[0],
-            links[1],
-            ["postar", "Publicar", Plus],
             links[2],
-            links[4],
+            ["postar", "Publicar", Plus],
+            links[3],
+            links[5],
           ].map(([slug, label, I]: any) => (
             <a
               key={slug}
@@ -438,6 +708,23 @@ function App() {
 function Loading() {
   return <p role="status">Carregando…</p>;
 }
+function ReadFailure({
+  title = "Não foi possível carregar os dados",
+  retry,
+}: {
+  title?: string;
+  retry: () => void;
+}) {
+  return (
+    <div className="readFailure" role="alert">
+      <b>{title}</b>
+      <small>Confira sua conexão e tente novamente.</small>
+      <button type="button" className="btn" onClick={retry}>
+        Tentar novamente
+      </button>
+    </div>
+  );
+}
 function Empty({ title, children }: any) {
   return (
     <section className="empty">
@@ -448,9 +735,23 @@ function Empty({ title, children }: any) {
   );
 }
 function Avatar({ p }: any) {
-  return p ? (
-    <img className="avatar" src={pic(p.photo || p.badge)} alt={p.name} />
-  ) : null;
+  const path = p?.photo || p?.badge;
+  const [failed, setFailed] = state("");
+  if (!p) return null;
+  return path && failed !== path ? (
+    <img
+      className="avatar"
+      src={pic(path)}
+      alt={p.name}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(path)}
+    />
+  ) : (
+    <span className="avatar avatarFallback" role="img" aria-label={p.name}>
+      <UserRound size={20} />
+    </span>
+  );
 }
 function Person({ p }: any) {
   return !p ? null : (
@@ -507,21 +808,93 @@ function Submit({ children }: any) {
   );
 }
 function Auth() {
-  const { page, tell } = ctx();
-  return <AuthScreen key={page} page={page} tell={tell} />;
+  const { page, tell, uid, url } = ctx();
+  const direct = ["entrar", "cadastro"].includes(page);
+  const destination = direct
+    ? new URLSearchParams(url.split("?")[1] || "").get("voltar")
+    : url;
+  return (
+    <AuthScreen
+      key={page + ":" + String(!!uid)}
+      page={page}
+      tell={tell}
+      returnTo={safeReturnPath(destination)}
+      resetAllowed={!!uid}
+    />
+  );
 }
 const imageTypes = "image/png,image/jpeg,image/webp";
 function LocationFields({ p }: any) {
+  const datalistId = React.useId();
+  const [city, setCity] = state(p.city || ""),
+    [uf, setUf] = state(p.uf || "SP"),
+    [cities, setCities] = state<[string, string, number, number][]>([]);
+  effect(() => {
+    const controller = new AbortController();
+    fetch("/data/municipios.json", { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw Error("Municípios");
+        return r.json();
+      })
+      .then((rows) => setCities(rows))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  const canonical = resolveCity(cities, city, uf);
+  const matches = cities
+    .filter((c) => c[1] === uf && normalize(c[0]).includes(normalize(city)))
+    .slice(0, 90);
   return (
-    <div className="grid">
-      <Field label="Cidade" name="city" v={p.city} />
-      <Field label="UF" items={states} name="uf" v={p.uf || "SP"} />
+    <div className="locationFields">
+      <div className="grid">
+        <label>
+          UF
+          <select
+            name="uf"
+            aria-label="UF"
+            value={uf}
+            onChange={(e) => setUf(e.target.value)}
+            required
+          >
+            {options(states)}
+          </select>
+        </label>
+        <label>
+          Cidade
+          <input
+            name="city"
+            aria-label="Cidade"
+            list={datalistId}
+            value={city}
+            onChange={(e) => setCity(e.target.value)}
+            onBlur={() => {
+              if (canonical) setCity(canonical[0]);
+            }}
+            required
+            maxLength={100}
+            placeholder="Ex.: Tatuí"
+          />
+          <datalist id={datalistId}>
+            {matches.map((c) => (
+              <option key={c[0] + c[1]} value={c[0]} />
+            ))}
+          </datalist>
+        </label>
+      </div>
+      <small>
+        {city.trim() && cities.length && !canonical
+          ? "Confira o nome do município e a UF para aparecer na busca por distância."
+          : "Informe apenas município e UF, sem endereço ou localização exata."}
+      </small>
     </div>
   );
 }
 function Onboarding() {
-  const { uid, run, me = {}, refresh } = ctx();
+  const { uid, run, me = {} } = ctx();
   const output = React.useRef<Crop>(async () => undefined);
+  const [feeMode, setFeeMode] = state(
+    me.fee_cents == null ? "negotiable" : me.fee_cents === 0 ? "free" : "paid",
+  );
   const [preferred, prefer] = state(
     positions.includes(me.pos) ? me.pos : positions[0],
   );
@@ -530,16 +903,39 @@ function Onboarding() {
   );
   return (
     <section>
-      <h1>Ficha de atleta</h1>
-      <p>Esses dados e sua foto serão públicos.</p>
+      <h1>{me.id ? "Editar ficha de atleta" : "Complete seu perfil"}</h1>
+      <p>
+        {me.id
+          ? "Atualize seus dados para os times encontrarem você."
+          : "Compartilhe sua ficha esportiva, encontre times e publique seus lances."}
+      </p>
+      <small>
+        Seu nome esportivo, cidade/UF, idade, foto e estatísticas ficam
+        públicos. Seu endereço e e-mail não aparecem na ficha.
+      </small>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           let f = form(e),
             sec = new FormData(e.currentTarget).getAll("secondary");
           run(async () => {
+            const { profile } = await import("./profileValidation");
             const result = profile.safeParse(f);
             if (!result.success) throw Error(result.error.issues[0].message);
+            const fee =
+              feeMode === "free"
+                ? 0
+                : feeMode === "paid"
+                  ? Math.round(Number(f.fee) * 100)
+                  : null;
+            if (
+              feeMode === "paid" &&
+              (fee === null ||
+                !Number.isInteger(fee) ||
+                fee < 1 ||
+                fee > 99999999)
+            )
+              throw Error("Informe um valor válido por partida.");
             const cropped = await output.current();
             const photo = cropped ? await upload(cropped, uid) : me.photo;
             await read(
@@ -548,13 +944,16 @@ function Onboarding() {
                 id: uid,
                 photo,
                 secondary: sec.filter((x) => x !== f.pos),
+                fee_cents: fee,
               }),
             );
-            refresh();
             go("/atleta/" + f.username);
           });
         }}
       >
+        <h2 className="onboardingStep">
+          <span>1</span> Identidade e localização
+        </h2>
         <Photo path={me.photo} output={output} />
         <Field label="Nome" name="name" v={me.name} />
         <Field
@@ -582,6 +981,9 @@ function Onboarding() {
             v={me.height}
           />
         </div>
+        <h2 className="onboardingStep">
+          <span>2</span> Sua ficha esportiva
+        </h2>
         <Field
           label="Modalidade principal"
           items={sports}
@@ -644,13 +1046,39 @@ function Onboarding() {
           items={["Direito", "Esquerdo", "Ambidestro"]}
           v={me.dominant}
         />
+        <h2 className="onboardingStep">
+          <span>3</span> Disponibilidade e cachê
+        </h2>
         <Field
           label="Disponibilidade"
           name="availability"
           items={["Disponível", "Buscando time", "Indisponível"]}
           v={me.availability}
         />
-        <Submit>Salvar perfil</Submit>
+        <label>
+          Cachê por partida
+          <select value={feeMode} onChange={(e) => setFeeMode(e.target.value)}>
+            <option value="negotiable">Valor a combinar</option>
+            <option value="free">Jogo gratuitamente</option>
+            <option value="paid">Jogo mediante pagamento</option>
+          </select>
+        </label>
+        {feeMode === "paid" && (
+          <Field
+            name="fee"
+            label="Valor por partida (R$)"
+            type="number"
+            min={0.01}
+            max={999999.99}
+            step={0.01}
+            v={me.fee_cents ? me.fee_cents / 100 : undefined}
+          />
+        )}
+        <small>
+          O cachê é opcional e pode ser alterado depois. Ele não é cobrado
+          automaticamente pelo Jogador.
+        </small>
+        <Submit>{me.id ? "Salvar perfil" : "Concluir cadastro"}</Submit>
       </form>
       <button onClick={() => db.auth.signOut()}>Sair</button>
     </section>
@@ -715,15 +1143,41 @@ function Hero() {
     </div>
   );
 }
+function NearbyClips() {
+  const c = ctx(),
+    profile = c.activeProfile || c.me;
+  const [open, show] = state(false);
+  if (!profile?.city || !profile.uf) return null;
+  return (
+    <>
+      <button className="nearClips row" onClick={() => show(true)}>
+        <Clapperboard /> Vídeos de atletas até 50 km de {profile.city}
+      </button>
+      {open && <Clips close={() => show(false)} nearby={profile} />}
+    </>
+  );
+}
 function Explore({ clubs = false }) {
-  const { athletes, teams, plan, mine } = ctx(),
+  const { athletes, teams, plan, mine, current } = ctx(),
     [q, set] = state(""),
-    [isTeam, choose] = state(clubs);
-  const list = (isTeam ? teams : athletes).filter((x: Row) =>
-    [x.name, x.username, x.sport, x.city, x.pos, ...(x.secondary || [])]
-      .join(" ")
-      .toLowerCase()
-      .includes(q.toLowerCase()),
+    [isTeam, choose] = state(clubs),
+    [available, setAvailable] = state(false),
+    [feeFilter, setFeeFilter] = state("");
+  const list = (isTeam ? teams : athletes).filter(
+    (x: Row) =>
+      [x.name, x.username, x.sport, x.city, x.pos, ...(x.secondary || [])]
+        .join(" ")
+        .toLowerCase()
+        .includes(q.toLowerCase()) &&
+      (isTeam ||
+        ((!available ||
+          (!current(x.id) && x.availability !== "Indisponível")) &&
+          (!feeFilter ||
+            (feeFilter === "free"
+              ? x.fee_cents === 0
+              : feeFilter === "paid"
+                ? x.fee_cents > 0
+                : x.fee_cents == null)))),
   );
   return (
     <>
@@ -733,6 +1187,7 @@ function Explore({ clubs = false }) {
           {plan === "ADM" ? "Painel ADM" : mine ? "Meu time" : "+ Criar time"}
         </a>
       </div>
+      {!clubs && <NearbyClips />}
       <input
         placeholder="Buscar por nome, cidade ou posição"
         value={q}
@@ -745,14 +1200,42 @@ function Explore({ clubs = false }) {
         <button className={isTeam ? "on" : ""} onClick={() => choose(true)}>
           Times
         </button>
+        <a href="/jogadores">Jogadores</a>
         <a href="/desafios">Jogos</a>
       </div>
+      {!isTeam && (
+        <div className="row marketFilters">
+          <label>
+            <input
+              type="checkbox"
+              checked={available}
+              onChange={(e) => setAvailable(e.target.checked)}
+            />{" "}
+            Apenas disponíveis
+          </label>
+          <select
+            aria-label="Filtrar cachê"
+            value={feeFilter}
+            onChange={(e) => setFeeFilter(e.target.value)}
+          >
+            <option value="">Todos os valores</option>
+            <option value="free">Gratuitos</option>
+            <option value="paid">Com cachê</option>
+            <option value="negotiable">A combinar</option>
+          </select>
+        </div>
+      )}
       {list.length ? (
         <section>
           {list.map((p: Row) => (
             <div className="spread line" key={p.id}>
               <Person p={p} />
-              {!isTeam && <FollowButton p={p} />}
+              {!isTeam && (
+                <div>
+                  <small>{feeLabel(p.fee_cents)}</small>
+                  <FollowButton p={p} />
+                </div>
+              )}
             </div>
           ))}
         </section>
@@ -776,12 +1259,14 @@ function Explore({ clubs = false }) {
 }
 function toggle(table: string, col: string, id: string, c: Row, on: boolean) {
   if (c.requireUser())
-    c.run(() =>
-      read(
-        on
-          ? db.from(table).delete().eq("actor", c.uid).eq(col, id)
-          : db.from(table).insert({ actor: c.uid, [col]: id }),
-      ),
+    c.run(
+      () =>
+        read(
+          on
+            ? db.from(table).delete().eq("actor", c.uid).eq(col, id)
+            : db.from(table).insert({ actor: c.uid, [col]: id }),
+        ),
+      !["post_likes", "team_follows"].includes(table),
     );
 }
 function FollowButton({ p }: any) {
@@ -803,7 +1288,11 @@ function Media({ p, mini = false }: any) {
     let el = ref.current;
     const obs = new IntersectionObserver(
       ([x]) => {
-        if (x.isIntersecting && x.intersectionRatio >= 0.55)
+        if (
+          !document.querySelector(".clips[open]") &&
+          x.isIntersecting &&
+          x.intersectionRatio >= 0.55
+        )
           el.play().catch(() => {});
         else el.pause();
       },
@@ -830,109 +1319,834 @@ function Media({ p, mini = false }: any) {
     />
   );
 }
+const filters: Record<string, string> = {
+  Original: "none",
+  Vibrante: "saturate(1.5) contrast(1.08)",
+  Cinema: "contrast(1.2) sepia(.2)",
+  "P&B": "grayscale(1)",
+  Quente: "sepia(.3) saturate(1.2)",
+};
 function PostForm() {
   const c = ctx(),
-    [file, select] = state<File>(),
-    [url, set] = state("");
+    id = c.sub;
+  const resource = useRows(id || "new", async () =>
+    id
+      ? (await read(db.from("posts").select("*").eq("id", id).maybeSingle())) ||
+        {}
+      : {},
+  );
+  const existing = resource.value;
+  if (id && resource.error)
+    return (
+      <ReadFailure
+        title="Não foi possível carregar a publicação"
+        retry={resource.retry}
+      />
+    );
+  if (id && existing === null) return <Loading />;
+  if (
+    id &&
+    (!existing?.id ||
+      !(existing.publisher
+        ? c.cap(existing.publisher)
+        : existing.actor === c.uid))
+  )
+    return <Empty title="Publicação indisponível para edição" />;
+  return <PostEditor key={id || "new"} previous={id ? existing : undefined} />;
+}
+function PostEditor({ previous }: { previous?: Row }) {
+  const c = ctx();
+  const mediaInput = React.useRef<HTMLInputElement>(null),
+    trackInput = React.useRef<HTMLInputElement>(null);
+  const [files, setFiles] = state<File[]>([]),
+    [urls, setUrls] = state<string[]>([]),
+    [author, setAuthor] = state(
+      previous ? previous.publisher || "" : c.teamProfile?.id || "",
+    ),
+    [filter, setFilter] = state(previous?.design?.filter || "Original"),
+    [text, setText] = state(previous?.design?.text || ""),
+    [ratio, setRatio] = state(previous?.design?.ratio || "original"),
+    [track, setTrack] = state<File>(),
+    [trackUrl, setTrackUrl] = state(""),
+    [keepTrack, setKeepTrack] = state(!!previous?.soundtrack);
   effect(() => {
-    if (!file) return;
-    let src = URL.createObjectURL(file);
-    set(src);
-    return () => URL.revokeObjectURL(src);
-  }, [file]);
+    const u = files.map((f) => URL.createObjectURL(f));
+    setUrls(u);
+    return () => u.forEach(URL.revokeObjectURL);
+  }, [files]);
+  effect(() => {
+    if (!track) {
+      setTrackUrl("");
+      return;
+    }
+    const u = URL.createObjectURL(track);
+    setTrackUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [track]);
   const games = c.matches.flatMap((m: Row) => {
-    let h = find(c.team_challenges, m.challenge)!;
-    return [h.home, h.away].includes(c.mine)
+    const h = find(c.team_challenges, m.challenge);
+    return h && [h.home, h.away].includes(c.mine)
       ? [{ id: m.id, name: c.versus(h) + " · " + when(h.starts) }]
       : [];
   });
+  const club = c.team(author);
+  const current = previous
+    ? [
+        { media: previous.media, video: previous.video },
+        ...(previous.slides || []),
+      ]
+    : [];
+  const setSelection = (list: FileList | null) => {
+    if (!list) return;
+    if (list.length > 5) {
+      c.tell("Selecione até cinco mídias.");
+      return;
+    }
+    setFiles(Array.from(list));
+  };
   return (
     <section>
-      <h1>Publicar lance</h1>
+      <h1>{previous ? "Editar publicação" : "Nova publicação"}</h1>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          const { file, caption, team, game, sport, pos } = form(e);
+          const d = form(e);
           c.run(async () => {
-            const media = await upload(file, c.uid, "", true);
-            await read(
-              db.from("posts").insert({
-                actor: c.uid,
-                media,
-                video: file.type.startsWith("video"),
-                caption,
-                team: team || null,
-                game: game || null,
-                sport,
-                pos,
-              }),
-            );
-            go("/");
-          });
+            if (!previous && !files.length)
+              throw Error("Adicione uma foto ou vídeo.");
+            if (author && !c.cap(author))
+              throw Error("Você não administra este time.");
+            // Validate the entire selection before any network uploads.
+            if (
+              track &&
+              (!d.rights ||
+                !track.size ||
+                track.size > 12 * 1048576 ||
+                ![
+                  "audio/mpeg",
+                  "audio/mp4",
+                  "audio/ogg",
+                  "audio/wav",
+                  "audio/x-wav",
+                  "audio/webm",
+                  "audio/aac",
+                ].includes(track.type))
+            )
+              throw Error(
+                !d.rights
+                  ? "Confirme que você tem autorização para usar a faixa."
+                  : "Áudio incompatível ou maior que 12 MB.",
+              );
+            await Promise.all(files.map((f) => validateMedia(f, "", true)));
+            const items = files.length
+              ? await Promise.all(
+                  files.map(async (f) => ({
+                    media: await upload(f, c.uid, "", true),
+                    video: f.type.startsWith("video"),
+                  })),
+                )
+              : current;
+            let soundtrack = keepTrack ? previous?.soundtrack : null;
+            if (track) {
+              soundtrack =
+                c.uid +
+                "/" +
+                crypto.randomUUID() +
+                "." +
+                (track.name.split(".").pop() || "audio").replace(
+                  /[^a-z0-9]/gi,
+                  "",
+                );
+              await read(db.storage.from("tracks").upload(soundtrack, track));
+            }
+            const payload = {
+              media: items[0].media,
+              video: items[0].video,
+              slides: items.slice(1),
+              caption: d.caption,
+              design: { filter, text, ratio },
+              soundtrack,
+              team:
+                author ||
+                (d.team === undefined ? previous?.team : d.team) ||
+                null,
+              game: (d.game === undefined ? previous?.game : d.game) || null,
+            };
+            if (previous)
+              await read(
+                db
+                  .from("posts")
+                  .update(payload)
+                  .eq("id", previous.id)
+                  .select("id")
+                  .single(),
+              );
+            else
+              await read(
+                db.from("posts").insert({
+                  ...payload,
+                  actor: c.uid,
+                  publisher: author || null,
+                }),
+              );
+            c.tell(previous ? "Publicação atualizada" : "Publicado!");
+            go(previous ? "/post/" + previous.id : "/");
+          }, false);
         }}
       >
-        <Field
-          name="file"
-          label="Foto ou vídeo · até 40 MB e 90 s"
-          type="file"
-          accept={imageTypes + ",video/mp4,video/webm"}
-          onChange={(e: any) => select(e.target.files[0])}
-        />
-        {url &&
-          (file?.type.startsWith("video") ? (
-            <video controls src={url} />
-          ) : (
-            <img src={url} alt="Prévia" />
+        <label>
+          Publicar como
+          <select
+            value={author}
+            disabled={!!previous}
+            onChange={(e) => setAuthor(e.target.value)}
+          >
+            <option value="">{c.me.name} · perfil pessoal</option>
+            {c.teams
+              .filter((t: Row) => c.cap(t.id))
+              .map((t: Row) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} · time
+                </option>
+              ))}
+          </select>
+        </label>
+        <label className="uploadBox">
+          <ImagePlus />{" "}
+          {previous
+            ? "Substituir mídias (opcional)"
+            : "Adicionar fotos ou vídeos"}
+          <small>Até 5 arquivos · vídeos de até 90 s</small>
+          <input
+            type="file"
+            ref={mediaInput}
+            multiple
+            accept={imageTypes + ",video/mp4,video/webm"}
+            onChange={(e) => setSelection(e.target.files)}
+          />
+        </label>
+        <div className="editorPreview">
+          {(files.length
+            ? files.map((f, i) => ({
+                src: urls[i],
+                video: f.type.startsWith("video"),
+              }))
+            : current.map((x: Row) => ({ src: pic(x.media), video: x.video }))
+          ).map((x, i) => (
+            <div className={"mediaCanvas format-" + ratio} key={i}>
+              {x.video ? (
+                <video
+                  controls
+                  src={x.src}
+                  style={{ filter: filters[filter] || "none" }}
+                />
+              ) : (
+                <img
+                  src={x.src}
+                  alt={"Prévia " + (i + 1)}
+                  style={{ filter: filters[filter] || "none" }}
+                />
+              )}
+              {text && <span className="mediaOverlay">{text}</span>}
+            </div>
           ))}
+        </div>
+        {files.length > 0 && (
+          <>
+            <small>
+              {files.length}{" "}
+              {files.length === 1
+                ? "arquivo selecionado"
+                : "arquivos selecionados"}
+              . Organize a ordem do carrossel.
+            </small>
+            <div className="mediaOrder">
+              {files.map((file, i) => (
+                <div className="spread" key={i + "-" + file.name}>
+                  <small>
+                    {i + 1}. {file.name}
+                  </small>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-label={"Mover mídia " + (i + 1) + " para trás"}
+                      disabled={i === 0}
+                      onClick={() =>
+                        setFiles((prev) => {
+                          const next = [...prev];
+                          [next[i - 1], next[i]] = [next[i], next[i - 1]];
+                          return next;
+                        })
+                      }
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-label={"Mover mídia " + (i + 1) + " para frente"}
+                      disabled={i === files.length - 1}
+                      onClick={() =>
+                        setFiles((prev) => {
+                          const next = [...prev];
+                          [next[i + 1], next[i]] = [next[i], next[i + 1]];
+                          return next;
+                        })
+                      }
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-label={"Remover mídia " + (i + 1)}
+                      onClick={() => {
+                        setFiles((prev) => prev.filter((_, j) => j !== i));
+                        if (mediaInput.current) mediaInput.current.value = "";
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button
+              className="btn"
+              type="button"
+              onClick={() => {
+                setFiles([]);
+                if (mediaInput.current) mediaInput.current.value = "";
+              }}
+            >
+              Limpar seleção
+            </button>
+          </>
+        )}
+        <label>
+          Enquadramento
+          <select value={ratio} onChange={(e) => setRatio(e.target.value)}>
+            <option value="original">Original</option>
+            <option value="square">Quadrado 1:1</option>
+            <option value="portrait">Retrato 4:5</option>
+            <option value="wide">Paisagem 16:9</option>
+          </select>
+        </label>
+        <label>
+          Filtro
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            {options(Object.keys(filters))}
+          </select>
+        </label>
+        <label>
+          Texto sobre a mídia
+          <input
+            value={text}
+            maxLength={120}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Ex.: Golaço no último minuto"
+          />
+        </label>
+        <label>
+          Trilha sonora (opcional)
+          <input
+            type="file"
+            ref={trackInput}
+            accept="audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/x-wav,audio/webm,audio/aac"
+            onChange={(e) => setTrack(e.target.files?.[0])}
+          />
+        </label>
+        {track && (
+          <>
+            <label className="row">
+              <input type="checkbox" name="rights" required /> Tenho os direitos
+              ou autorização para publicar esta faixa.
+            </label>
+            {trackUrl && <audio controls src={trackUrl} />}
+            <button
+              type="button"
+              onClick={() => {
+                setTrack(undefined);
+                if (trackInput.current) trackInput.current.value = "";
+              }}
+            >
+              Remover nova trilha
+            </button>
+          </>
+        )}
+        {previous?.soundtrack && !track && (
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={keepTrack}
+              onChange={(e) => setKeepTrack(e.target.checked)}
+            />{" "}
+            Manter trilha atual
+          </label>
+        )}
         <textarea
           name="caption"
-          placeholder="Conte a história desse lance…"
+          aria-label="Legenda da publicação"
+          defaultValue={previous?.caption || ""}
+          placeholder="Escreva uma legenda…"
           maxLength={2000}
         />
-        <div className="grid">
-          <Field
-            name="sport"
-            label="Modalidade"
-            items={sports}
-            v={c.me.sport}
-          />
-          <Field name="pos" label="Posição" items={positions} v={c.me.pos} />
-        </div>
-        {c.mine && (
+        {!club && c.mine && (
           <Field
             name="team"
             label="Marcar time"
             items={[c.team(c.mine)]}
+            v={previous?.team || ""}
             optional
           />
         )}
         {games.length > 0 && (
-          <Field name="game" label="Partida" items={games} optional />
+          <Field
+            name="game"
+            label="Partida"
+            items={games}
+            v={previous?.game || ""}
+            optional
+          />
         )}
-        <Submit>Publicar</Submit>
+        <Submit>{previous ? "Salvar alterações" : "Publicar"}</Submit>
       </form>
     </section>
   );
 }
-function MediaFeed({ post: p }: any) {
+function PostMedia({ p, like }: { p: Row; like: () => void }) {
+  const start = React.useRef([0, 0]);
+  const [index, setIndex] = state(0);
+  const items = [{ media: p.media, video: p.video }, ...(p.slides || [])];
+  const item = items[Math.min(index, items.length - 1)];
+  return (
+    <>
+      <div
+        className={"mediaCanvas format-" + (p.design?.ratio || "original")}
+        onDoubleClick={like}
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          start.current = [t.clientX, t.clientY];
+        }}
+        onTouchEnd={(e) => {
+          const t = e.changedTouches[0],
+            dx = start.current[0] - t.clientX,
+            dy = start.current[1] - t.clientY;
+          if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5)
+            setIndex((i) =>
+              Math.max(0, Math.min(items.length - 1, i + Math.sign(dx))),
+            );
+        }}
+      >
+        {items.length > 1 && (
+          <b className="slideCount">
+            {index + 1}/{items.length}
+          </b>
+        )}
+        <div style={{ filter: filters[p.design?.filter] || "none" }}>
+          <Media p={{ ...p, ...item }} />
+        </div>
+        {p.design?.text && (
+          <span className="mediaOverlay">{p.design.text}</span>
+        )}
+      </div>
+      {items.length > 1 && (
+        <div className="spread">
+          <button disabled={!index} onClick={() => setIndex((i) => i - 1)}>
+            ← Anterior
+          </button>
+          <div
+            className="slideDots"
+            aria-label={`Mídia ${index + 1} de ${items.length}`}
+          >
+            {items.map((_: unknown, i: number) => (
+              <button
+                key={i}
+                aria-label={"Ver mídia " + (i + 1)}
+                aria-current={index === i}
+                onClick={() => setIndex(i)}
+              />
+            ))}
+          </div>
+          <button
+            disabled={index >= items.length - 1}
+            onClick={() => setIndex((i) => i + 1)}
+          >
+            Próximo →
+          </button>
+        </div>
+      )}
+      {p.soundtrack && (
+        <div>
+          <small>♫ Trilha da publicação</small>
+          <audio
+            controls
+            preload="none"
+            src={
+              db.storage.from("tracks").getPublicUrl(p.soundtrack).data
+                .publicUrl
+            }
+          />
+        </div>
+      )}
+    </>
+  );
+}
+function SendPost({ post }: { post: Row }) {
+  const c = ctx(),
+    [query, setQuery] = state(""),
+    [expanded, setExpanded] = state(false);
+  const recipients = !expanded
+    ? []
+    : c.athletes
+        .filter(
+          (x: Row) =>
+            x.id !== c.uid &&
+            normalize(x.name + " " + x.username).includes(
+              normalize(query.replace(/^@/, "")),
+            ),
+        )
+        .slice(0, 20);
+  return (
+    <details onToggle={(e) => setExpanded(e.currentTarget.open)}>
+      <summary>Enviar a alguém</summary>
+      {expanded && (
+        <>
+          <input
+            placeholder="Buscar atleta"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {recipients.map((x: Row) => (
+            <div className="spread line" key={x.id}>
+              <Person p={x} />
+              <button
+                className="btn"
+                disabled={c.busy}
+                onClick={() =>
+                  c.run(async () => {
+                    const room = await rpc("dm", { player: x.id });
+                    await read(
+                      db.from("messages").insert({
+                        actor: c.uid,
+                        room,
+                        body: "/post/" + post.id,
+                      }),
+                    );
+                    c.tell("Publicação enviada para " + x.name);
+                  })
+                }
+              >
+                Enviar
+              </button>
+            </div>
+          ))}
+          {!recipients.length && <small>Nenhum atleta encontrado.</small>}
+        </>
+      )}
+    </details>
+  );
+}
+function Clips({ close, nearby }: { close: () => void; nearby?: Row }) {
+  const c = ctx(),
+    dialog = React.useRef<HTMLDialogElement>(null);
+  const [limit, more] = state(10),
+    [index, select] = state(0),
+    [muted, mute] = state(true);
+  const result = useRows(
+    [limit, c.revision].join(":"),
+    async () => {
+      const query = () =>
+        db
+          .from("posts")
+          .select("*,post_likes(actor),post_comments(*)")
+          .eq("video", true)
+          .order("created", { ascending: false })
+          .order("id");
+      if (!nearby) return read(query().limit(limit));
+      const res = await fetch("/data/municipios.json");
+      if (!res.ok) throw Error("Municípios indisponíveis");
+      const cities = cityIndex(await res.json());
+      const origin = cities.get(cityKey(nearby.city, nearby.uf));
+      if (!origin) throw Error("Cidade não identificada");
+      const ids = c.athletes
+        .filter((x: Row) => {
+          const point = cities.get(cityKey(x.city, x.uf));
+          return point && distanceKm(origin, point) <= 50;
+        })
+        .map((x: Row) => x.id);
+      const matches: Row[] = [];
+      for (let i = 0; i < ids.length; i += 50) {
+        matches.push(
+          ...(await read(
+            query()
+              .is("publisher", null)
+              .in("actor", ids.slice(i, i + 50))
+              .limit(limit),
+          )),
+        );
+      }
+      return matches
+        .sort(
+          (a, b) =>
+            b.created.localeCompare(a.created) || a.id.localeCompare(b.id),
+        )
+        .slice(0, limit);
+    },
+    "clips",
+  );
+  const rows: Row[] = result.value || [],
+    current = Math.min(index, Math.max(0, rows.length - 1));
+  const post = rows[current];
+  effect(() => {
+    const el = dialog.current!;
+    document
+      .querySelectorAll<HTMLMediaElement>("video,audio")
+      .forEach((m) => m.pause());
+    el.showModal();
+    return () => el.close();
+  }, []);
+  effect(() => {
+    if (current >= limit - 3 && rows.length === limit && !result.loading)
+      more(limit + 10);
+  }, [current, limit, rows.length, result.loading]);
+  function move(delta: number) {
+    select(
+      Math.min(Math.max(0, rows.length - 1), Math.max(0, current + delta)),
+    );
+  }
+  effect(() => {
+    function arrow(e: KeyboardEvent) {
+      if (dialog.current?.querySelector(".clipPanel")) return;
+      if (["ArrowDown", "ArrowUp"].includes(e.key)) {
+        e.preventDefault();
+        move(e.key === "ArrowDown" ? 1 : -1);
+      }
+    }
+    window.addEventListener("keydown", arrow);
+    return () => window.removeEventListener("keydown", arrow);
+  }, [current, rows.length]);
+  const wheel = React.useRef(0);
+  return (
+    <dialog
+      ref={dialog}
+      aria-label="Vídeos de lances"
+      className="clips"
+      onCancel={close}
+      onWheel={(e) => {
+        if (
+          (e.target as HTMLElement).closest(".clipPanel,.clipCaption") ||
+          Math.abs(e.deltaY) < 15
+        )
+          return;
+        if (Date.now() - wheel.current > 500) {
+          move(Math.sign(e.deltaY));
+          wheel.current = Date.now();
+        }
+      }}
+    >
+      <div className="clipFrame">
+        <div className="clipTop">
+          <button aria-label="Fechar vídeos" onClick={close}>
+            <X />
+          </button>
+          <strong>{nearby ? "Perto de você" : "Lances"}</strong>
+          {post && (
+            <button
+              aria-label={muted ? "Ativar som" : "Silenciar"}
+              onClick={() => mute(!muted)}
+            >
+              {muted ? <VolumeX /> : <Volume2 />}
+            </button>
+          )}
+        </div>
+        {result.error ? (
+          <ReadFailure title="Erro ao buscar vídeos" retry={result.retry} />
+        ) : post ? (
+          <MediaFeed
+            key={post.id}
+            post={post}
+            pending={result.loading}
+            clip={{ muted, move }}
+          />
+        ) : result.loading ? (
+          <Loading />
+        ) : (
+          <div className="clipEmpty">
+            <Clapperboard size={44} />
+            <h2>
+              {nearby ? "Ainda não há vídeos por perto" : "Ainda não há vídeos"}
+            </h2>
+            <a href="/postar" className="btn green">
+              Publicar lance
+            </a>
+          </div>
+        )}
+        {post && (
+          <div className="clipNav">
+            <button
+              aria-label="Vídeo anterior"
+              disabled={!current}
+              onClick={() => move(-1)}
+            >
+              <ChevronUp />
+            </button>
+            <button
+              aria-label="Próximo vídeo"
+              disabled={current === rows.length - 1}
+              onClick={() => move(1)}
+            >
+              <ChevronDown />
+            </button>
+          </div>
+        )}
+        {c.msg && (
+          <div className="toast" role="status">
+            {c.msg}
+          </div>
+        )}
+      </div>
+    </dialog>
+  );
+}
+
+function ClipVideo({ p, clip, like, blocked }: any) {
+  const ref = React.useRef<HTMLVideoElement>(null),
+    start = React.useRef(0);
+  const [paused, pause] = state(false),
+    [failed, fail] = state(false);
+  effect(() => {
+    const video = ref.current!;
+    if (!blocked && !paused && !document.hidden)
+      video.play().catch((e) => {
+        if (e.name !== "AbortError") pause(true);
+      });
+    else video.pause();
+    function hide() {
+      if (document.hidden) pause(true);
+    }
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      video.pause();
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [paused, blocked]);
+  return (
+    <div
+      className="clipVideo"
+      onTouchStart={(e) => (start.current = e.touches[0].clientY)}
+      onTouchEnd={(e) => {
+        const dy = start.current - e.changedTouches[0].clientY;
+        if (Math.abs(dy) > 50) clip.move(Math.sign(dy));
+      }}
+      onDoubleClick={like}
+    >
+      <video
+        ref={ref}
+        playsInline
+        loop
+        muted={clip.muted}
+        src={pic(p.media)}
+        style={{ filter: filters[p.design?.filter] }}
+        onError={() => fail(true)}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget;
+          v.parentElement?.style.setProperty(
+            "--played",
+            ((100 * v.currentTime) / v.duration || 0) + "%",
+          );
+        }}
+      />
+      {p.design?.text && <span className="mediaOverlay">{p.design.text}</span>}
+      {failed ? (
+        <button
+          className="clipRetry"
+          onClick={() => {
+            fail(false);
+            ref.current?.load();
+            pause(true);
+          }}
+        >
+          Falha no vídeo · Tentar de novo
+        </button>
+      ) : (
+        <button
+          className="clipTap"
+          aria-label={paused ? "Reproduzir" : "Pausar"}
+          onClick={() => pause((x) => !x)}
+        >
+          {paused && <Play size={52} fill="white" />}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function MediaFeed({ post: p, pending = false, clip }: any) {
+  const [burst, animate] = state(0);
   const c = ctx(),
     [open, set] = state(c.page === "post"),
-    likes = p.post_likes,
-    comments = p.post_comments,
+    likes = p.post_likes || [],
+    comments = p.post_comments || [],
     saved = c.saves?.some((x: Row) => x.post === p.id),
     liked = likes.some((x: Row) => x.actor === c.uid),
     game = find(c.matches, p.game),
     h = find(c.team_challenges, game?.challenge);
+  function like() {
+    if (pending || c.busy) return;
+    animate((x) => x + 1);
+    if (!liked) toggle("post_likes", "post", p.id, c, false);
+  }
   return (
-    <section className="post">
-      <div className="spread">
-        <Person p={c.player(p.actor)} />
-        <small>{date(p.created)}</small>
+    <section className={clip ? "clipPost" : "post"}>
+      {clip ? <ClipVideo p={p} clip={clip} like={like} blocked={open} /> : null}
+      {!!burst && (
+        <Heart
+          key={burst}
+          className="likeBurst"
+          fill="currentColor"
+          onAnimationEnd={() => animate(0)}
+        />
+      )}
+      <div className={clip ? "clipAuthor" : "spread"}>
+        <Person p={p.publisher ? c.team(p.publisher) : c.player(p.actor)} />
+        <small>
+          {date(p.created)} {p.edited_at ? "· Editado" : ""}
+        </small>
       </div>
-      <Media p={p} />
+      {!clip && <PostMedia p={p} like={like} />}
+      {!clip && (p.publisher ? c.cap(p.publisher) : p.actor === c.uid) && (
+        <div className="row">
+          <a className="btn" href={"/postar/" + p.id}>
+            Editar
+          </a>
+          <button
+            className="btn"
+            onClick={() =>
+              confirm("Excluir esta publicação?") &&
+              c.run(async () => {
+                await read(
+                  db
+                    .from("posts")
+                    .delete()
+                    .eq("id", p.id)
+                    .select("id")
+                    .single(),
+                );
+                if (c.page === "post") go("/");
+              }, false)
+            }
+          >
+            Excluir
+          </button>
+        </div>
+      )}
       <div className="row tools">
         <button
           aria-label="Curtir"
+          aria-pressed={liked}
+          disabled={pending || c.busy}
           onClick={() => toggle("post_likes", "post", p.id, c, liked)}
         >
           <Heart fill={liked ? "#eb543a" : "none"} />
@@ -961,23 +2175,52 @@ function MediaFeed({ post: p }: any) {
         </button>
         <button
           aria-label="Salvar"
+          aria-pressed={!!saved}
+          disabled={pending || c.busy}
           onClick={() => toggle("saves", "post", p.id, c, saved)}
         >
           <Bookmark fill={saved ? "currentColor" : "none"} />
         </button>
       </div>
-      <p>{p.caption}</p>
-      <small>
-        {p.sport} · {p.pos}{" "}
-        {p.team && (
-          <a href={"/times/" + c.team(p.team)?.slug}>{c.team(p.team)?.name}</a>
-        )}{" "}
-        {h && <a href="/desafios">{c.versus(h)}</a>}
-      </small>
+      {!clip && c.me && <SendPost post={p} />}
+      {clip ? (
+        <div className="clipCaption">
+          <p>{p.caption}</p>
+          <a href={"/post/" + p.id}>Ver publicação ↗</a>
+        </div>
+      ) : (
+        <p>{p.caption}</p>
+      )}
+      {!clip && (
+        <small>
+          {p.sport && p.pos && (
+            <>
+              {p.sport} · {p.pos}{" "}
+            </>
+          )}
+          {p.team && (
+            <a href={"/times/" + c.team(p.team)?.slug}>
+              {c.team(p.team)?.name}
+            </a>
+          )}{" "}
+          {h && <a href="/desafios">{c.versus(h)}</a>}
+        </small>
+      )}
       {open && (
-        <>
+        <div className={clip ? "clipPanel" : undefined}>
+          {clip && (
+            <div className="spread">
+              <b>Comentários</b>
+              <button
+                aria-label="Fechar comentários"
+                onClick={() => set(false)}
+              >
+                <X />
+              </button>
+            </div>
+          )}
           <div>
-            {comments
+            {[...comments]
               .sort((a: Row, b: Row) => a.created.localeCompare(b.created))
               .map((x: Row) => (
                 <p key={x.id}>
@@ -999,7 +2242,7 @@ function MediaFeed({ post: p }: any) {
                       .insert({ actor: c.uid, post: p.id, body }),
                   );
                   el.reset();
-                });
+                }, false);
             }}
           >
             <input
@@ -1008,23 +2251,146 @@ function MediaFeed({ post: p }: any) {
               required
               placeholder="Comente o lance"
             />
-            <button aria-label="Enviar">
+            <button aria-label="Enviar" disabled={pending || c.busy}>
               <Send />
             </button>
           </form>
-        </>
+        </div>
       )}
     </section>
   );
 }
+function HomeOpportunities() {
+  const c = ctx();
+  const profile = c.teamProfile || c.me;
+  if (!profile) return null;
+  const captain = c.cap(c.teamProfile?.id || c.mine);
+  const place = profile.city && profile.uf;
+  const filter = new URLSearchParams();
+  if (profile.sport) filter.set("sport", profile.sport);
+  if (place) {
+    filter.set("city", profile.city);
+    filter.set("uf", profile.uf);
+    filter.set("radius", "50");
+    filter.set("sort", "distance");
+  }
+  if (captain) filter.set("available", "1");
+  const received = (c.invitations || []).filter(
+    (x: Row) => x.player === c.uid,
+  ).length;
+  const sent = (c.invitations || []).filter(
+    (x: Row) => x.player !== c.uid && c.cap(x.team),
+  ).length;
+  const proposalSummary = received
+    ? received === 1
+      ? "1 proposta recebida"
+      : received + " propostas recebidas"
+    : sent
+      ? sent === 1
+        ? "1 proposta enviada"
+        : sent + " propostas enviadas"
+      : "Nenhuma proposta pendente";
+  return (
+    <section className="opportunityCard" aria-label="Oportunidades">
+      <div>
+        <small>PERTO DE VOCÊ</small>
+        <h2>Encontre sua próxima jogada</h2>
+      </div>
+      <a className="opportunityLink" href={"/jogadores?" + filter.toString()}>
+        <span className="tile">
+          <MapPin size={20} />
+        </span>
+        <span>
+          <strong>
+            {captain
+              ? "Encontrar atletas disponíveis"
+              : "Encontrar jogadores próximos"}
+          </strong>
+          <small>
+            {place
+              ? "Até 50 km de " + profile.city + ", " + profile.uf
+              : "Explore por cidade, posição e modalidade"}
+          </small>
+        </span>
+        <ChevronRight size={18} />
+      </a>
+      <a className="opportunityLink" href="/propostas">
+        <span className="tile">
+          <Trophy size={20} />
+        </span>
+        <span>
+          <strong>Minhas propostas</strong>
+          <small>{proposalSummary}</small>
+        </span>
+        {received ? (
+          <span className="mobileMenuBadge">{received}</span>
+        ) : (
+          <ChevronRight size={18} />
+        )}
+      </a>
+      {!captain && !c.mine && (
+        <a className="opportunityLink" href="/editar">
+          <span className="tile">
+            <Settings size={20} />
+          </span>
+          <span>
+            <strong>Disponibilidade e cachê</strong>
+            <small>Atualize como você quer jogar</small>
+          </span>
+          <ChevronRight size={18} />
+        </a>
+      )}
+    </section>
+  );
+}
+function DailyHighlights({ posts }: { posts: Row[] }) {
+  const c = ctx();
+  const [now, tick] = state(Date.now);
+  effect(() => {
+    const timer = setInterval(() => tick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  const recent = posts.filter((p) => Date.parse(p.created) > now - 86400000);
+  if (!recent.length) return null;
+  return (
+    <div className="daily" aria-label="Destaques das últimas 24 horas">
+      <strong>
+        Últimas
+        <br />
+        24 horas
+      </strong>
+      {recent.map((p) => {
+        const author = p.publisher ? c.team(p.publisher) : c.player(p.actor);
+        return (
+          <a
+            key={p.id}
+            href={"/post/" + p.id}
+            aria-label={"Destaque de " + (author?.name || "Jogador")}
+          >
+            <Media p={p} mini />
+            <span>{author?.name || "Jogador"}</span>
+          </a>
+        );
+      })}
+    </div>
+  );
+}
 function Feed() {
+  const [clips, showClips] = state(false);
   const c = ctx(),
     [following, set] = state(false),
     [limit, more] = state(10),
     saved = c.page === "salvos",
     one = c.page === "post";
-  const list = useRows(
-    [c.revision, following, limit, c.uid].join(),
+  const scope = [c.page, c.sub, following, c.uid].join();
+  const followKeys =
+    (saved
+      ? c.saves?.map((x: Row) => x.post)
+      : following
+        ? c.follows?.map((x: Row) => x.target)
+        : []) || [];
+  const resource = useRows(
+    [scope, c.revision, limit, [...followKeys].sort().join(",")].join(":"),
     async () => {
       let q = db
         .from("posts")
@@ -1036,35 +2402,40 @@ function Feed() {
         const ids = saved
           ? c.saves?.map((x: Row) => x.post)
           : c.follows?.map((x: Row) => x.target);
-        if (!ids?.length) return [];
-        q = q.in(saved ? "id" : "actor", ids);
+        if (saved) {
+          if (!ids?.length) return [];
+          q = q.in("id", ids);
+        } else {
+          const clubs = await teamFollowers(
+            db.from("team_follows").select("team").eq("actor", c.uid),
+          );
+          const conditions: string[] = [];
+          if (ids?.length)
+            conditions.push(
+              "and(publisher.is.null,actor.in.(" + ids.join(",") + "))",
+            );
+          if (clubs?.length)
+            conditions.push(
+              "publisher.in.(" + clubs.map((x: Row) => x.team).join(",") + ")",
+            );
+          if (!conditions.length) return [];
+          q = q.or(conditions.join(","));
+        }
       }
       return read(q);
     },
+    scope,
   );
+  const list = resource.value;
   return (
     <>
       {!c.me && !one && <Hero />}
-      {c.me && !saved && !one && (
-        <section className="mobilecard">
-          <div className="spread">
-            <Person p={c.me} />
-            <span className="grade">{rating(c.current(c.uid))}</span>
-          </div>
-          <div className="spread">
-            <a href="/painel" className="row">
-              <Shield size={17} />
-              {c.team(c.mine)?.name || "Sem time"}
-            </a>
-            <a href={href(c.me)}>Ficha completa ↗</a>
-          </div>
-        </section>
-      )}
       {saved || one ? (
         <h1>{saved ? "Salvos" : "Publicação"}</h1>
       ) : (
         <>
-          <div className="tabs">
+          {clips && <Clips close={() => showClips(false)} />}
+          <div className="tabs feedTabs">
             <button
               className={!following ? "on" : ""}
               onClick={() => set(false)}
@@ -1077,21 +2448,36 @@ function Feed() {
             >
               Seguindo
             </button>
+            <button className="clipsButton" onClick={() => showClips(true)}>
+              <Clapperboard size={17} />
+              Vídeos
+            </button>
             <a href="/desafios">Agenda</a>
           </div>
+          {list && <DailyHighlights posts={list} />}
+          {!c.page && c.me && <HomeOpportunities />}
           {c.me && (
             <a href="/postar" className="composer row">
-              <Avatar p={c.me} />
-              Compartilhe um lance…
+              <Avatar p={c.activeProfile} />
+              <span>
+                Publicar como <b>{c.activeProfile?.name}</b>
+              </span>
               <ImagePlus />
             </a>
           )}
         </>
       )}
-      {!list ? (
+      {resource.error ? (
+        <ReadFailure
+          title="Não foi possível carregar as publicações"
+          retry={resource.retry}
+        />
+      ) : !list ? (
         <Loading />
       ) : list.length ? (
-        list.map((p: Row) => <MediaFeed key={p.id} post={p} />)
+        list.map((p: Row) => (
+          <MediaFeed key={p.id} post={p} pending={resource.loading} />
+        ))
       ) : (
         <Empty
           title={
@@ -1131,7 +2517,11 @@ function Feed() {
         </Empty>
       )}
       {list?.length === limit && (
-        <button className="btn" onClick={() => more(limit + 10)}>
+        <button
+          className="btn"
+          disabled={resource.loading}
+          onClick={() => more(limit + 10)}
+        >
           Carregar mais
         </button>
       )}
@@ -1160,6 +2550,10 @@ function PlayerTransfermarktHeader({ p }: any) {
         <span>{p.availability}</span>
       </div>
       <AthleteInfo p={p} />
+      <div className="fact">
+        <b>Cachê por partida</b>
+        <span>{feeLabel(p.fee_cents)}</span>
+      </div>
       <div className="row">
         {p.id === c.uid ? (
           <>
@@ -1192,6 +2586,13 @@ function PlayerTransfermarktHeader({ p }: any) {
           </>
         )}
       </div>
+      {p.id !== c.uid &&
+        c.cap(c.mine) &&
+        !c.current(p.id) &&
+        p.availability !== "Indisponível" &&
+        !c.invitations?.some(
+          (x: Row) => x.team === c.mine && x.player === p.id,
+        ) && <OfferForm teamId={c.mine} athletes={[p]} />}
     </section>
   );
 }
@@ -1246,39 +2647,17 @@ function PitchMap({ p }: any) {
     </div>
   );
 }
-function MarketChart({ rows }: any) {
-  let total = 1000;
-  const points = [
-    { label: "Início", valor: 1000 },
-    ...rows.map((x: Row) => ({
-      label: date(x.created),
-      valor: (total += x.delta),
-    })),
-  ];
-  return (
-    <div>
-      <small>Valor de mercado</small>
-      <h2>{money(total)}</h2>
-      <ResponsiveContainer width="100%" height={120}>
-        <LineChart data={points}>
-          <XAxis hide dataKey="label" />
-          <YAxis hide domain={["auto", "auto"]} />
-          <Tooltip />
-          <Line dataKey="valor" stroke="#238353" strokeWidth={3} />
-        </LineChart>
-      </ResponsiveContainer>
-      <small>J$ virtuais · sem valor financeiro</small>
-    </div>
-  );
-}
 function Player() {
   const c = ctx(),
     p = c.athletes.find((x: Row) => x.username === c.sub),
     [tab, set] = state("Ficha");
-  const d = useRows("" + c.revision, async () =>
-    !p
-      ? []
-      : Promise.all([
+  const scope = [p?.id, tab].join(":");
+  const resource = useRows(
+    scope + ":" + c.revision,
+    async () => {
+      if (!p) return [];
+      if (tab === "Ficha")
+        return Promise.all([
           read(
             db
               .from("market_value_history")
@@ -1288,30 +2667,37 @@ function Player() {
           ),
           read(
             db
-              .from("posts")
-              .select("*")
-              .eq("actor", p.id)
-              .order("created", { ascending: false }),
-          ),
-          read(
-            db
-              .from("follows")
-              .select("*")
-              .or("actor.eq." + p.id + ",target.eq." + p.id),
-          ),
-          read(
-            db
               .from("match_stats")
               .select("*")
               .eq("player", p.id)
               .eq("present", true),
           ),
-        ]),
+        ]);
+      if (tab === "Mídia")
+        return read(
+          db
+            .from("posts")
+            .select("*")
+            .eq("actor", p.id)
+            .is("publisher", null)
+            .order("created", { ascending: false }),
+        );
+      return read(
+        db
+          .from("follows")
+          .select("*")
+          .eq(tab === "Seguidores" ? "target" : "actor", p.id),
+      );
+    },
+    scope,
   );
   if (!p) return <Empty title="Atleta não encontrado" />;
-  if (!d) return <Loading />;
-  if (!d.length) return <button onClick={c.refresh}>Tentar novamente</button>;
-  const [history, posts, links, stats] = d;
+  const [history = [], stats = []] =
+    tab === "Ficha" ? resource.value || [] : [];
+  const posts = tab === "Mídia" ? resource.value || [] : [];
+  const links = ["Seguidores", "Seguindo"].includes(tab)
+    ? resource.value || []
+    : [];
   return (
     <>
       <PlayerTransfermarktHeader p={p} />
@@ -1326,14 +2712,44 @@ function Player() {
           </button>
         ))}
       </div>
-      {tab === "Ficha" ? (
+      {resource.error ? (
+        <ReadFailure
+          title="Não foi possível carregar esta seção do perfil"
+          retry={resource.retry}
+        />
+      ) : resource.value === null ? (
+        <Loading />
+      ) : tab === "Ficha" ? (
         <>
           <section>
             <h2>{p.sport}</h2>
             <Contract p={p} />
             <div className="grid">
               <PitchMap p={p} />
-              <MarketChart rows={history} />
+              <div className="marketChartSlot">
+                {history.length ? (
+                  <ChunkBoundary>
+                    <Suspense
+                      fallback={
+                        <div>
+                          <small>Valor de mercado</small>
+                          <h2>{money(p.worth)}</h2>
+                          <Loading />
+                        </div>
+                      }
+                    >
+                      <MarketChart rows={history} worth={p.worth} />
+                    </Suspense>
+                  </ChunkBoundary>
+                ) : (
+                  <div>
+                    <small>Valor de mercado</small>
+                    <h2>{money(p.worth)}</h2>
+                    <p>O gráfico aparece quando o atleta registra partidas.</p>
+                    <small>J$ virtuais · sem valor financeiro</small>
+                  </div>
+                )}
+              </div>
             </div>
             <details>
               <summary>Como funciona o J$?</summary>Início em 1.000. Presença
@@ -1563,6 +2979,7 @@ function Team() {
             </b>
           </div>
         </div>
+        <TeamFollow id={t.id} />
         <RoomLink type="team" id={t.id} />
         {(c.mine === t.id || c.plan === "ADM") && (
           <a className="btn green" href={"/painel/" + t.slug}>
@@ -1578,37 +2995,40 @@ function Team() {
           (x: Row) => x.team === t.id && x.player === c.uid,
         ) &&
           !c.mine && (
-            <button className="btn green" onClick={() => change("join")}>
-              Aceitar convite
-            </button>
+            <a className="btn green" href="/propostas">
+              Ver proposta recebida
+            </a>
           )}
+        {admin && (
+          <button className="btn" onClick={() => c.switchProfile(t.id)}>
+            Usar perfil do time
+          </button>
+        )}
         {c.mine !== t.id &&
           c.cap(c.mine) &&
           c.team(c.mine)?.sport === t.sport && <ChallengeTeamModal t={t} />}
       </section>
       {admin && (
         <section>
+          <div className="row teamRecruitLinks">
+            <a className="btn green" href="/jogadores?available=1">
+              <Users size={18} /> Buscar jogadores
+            </a>
+            <a className="btn" href="/propostas">
+              <Trophy size={18} /> Propostas
+            </a>
+          </div>
           <details>
             <summary>Editar dados do time</summary>
             <TeamForm t={t} />
           </details>
           {others.length > 0 ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                change("invite", form(e).player);
-              }}
-            >
-              <Field
-                label="Convidar atleta livre"
-                name="player"
-                items={others.map((x: Row) => ({
-                  ...x,
-                  name: "@" + x.username,
-                }))}
-              />
-              <Submit>Convidar</Submit>
-            </form>
+            <OfferForm
+              teamId={t.id}
+              athletes={others.filter(
+                (x: Row) => x.availability !== "Indisponível",
+              )}
+            />
           ) : (
             <p>Nenhum atleta livre para convidar.</p>
           )}
@@ -1644,6 +3064,7 @@ function Team() {
           </div>
         ))}
       </section>
+      <TeamGallery id={t.id} />
       <Games teamId={t.id} />
     </>
   );
@@ -1880,20 +3301,29 @@ function Notices() {
   );
 }
 function PrivateImage({ path }: any) {
-  const url = useRows(path, async () => {
-    const blob = await read(db.storage.from("chat").download(path));
-    return URL.createObjectURL(blob);
-  });
-  effect(
-    () => () => {
-      if (typeof url === "string") URL.revokeObjectURL(url);
-    },
-    [url],
+  const resource = useRows(path, () =>
+    read(db.storage.from("chat").download(path)),
   );
-  return typeof url === "string" ? (
+  const [url, setUrl] = state("");
+  effect(() => {
+    if (!(resource.value instanceof Blob)) {
+      setUrl("");
+      return;
+    }
+    const next = URL.createObjectURL(resource.value);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [resource.value]);
+  if (resource.error)
+    return (
+      <button type="button" onClick={resource.retry}>
+        Recarregar anexo
+      </button>
+    );
+  return url ? (
     <img alt="Anexo da conversa" src={url} />
   ) : (
-    <small>Anexo</small>
+    <small>Carregando anexo…</small>
   );
 }
 function Inbox() {
@@ -1902,25 +3332,29 @@ function Inbox() {
     room = find(c.conversations, id),
     [rev, update] = state(0),
     [count, set] = state(60);
-  const data = useRows([id, rev, count].join(), async () =>
-    Promise.all([
-      read(
-        id
-          ? db
-              .from("messages")
-              .select("*")
-              .eq("room", id)
-              .order("created", { ascending: false })
-              .limit(count)
-          : db
-              .from("messages")
-              .select("*")
-              .order("created", { ascending: false })
-              .limit(250),
-      ),
-      read(db.from("receipts").select("*")),
-    ]),
+  const resource = useRows(
+    [id, rev, count].join(),
+    async () =>
+      Promise.all([
+        read(
+          id
+            ? db
+                .from("messages")
+                .select("*")
+                .eq("room", id)
+                .order("created", { ascending: false })
+                .limit(count)
+            : db
+                .from("messages")
+                .select("*")
+                .order("created", { ascending: false })
+                .limit(250),
+        ),
+        read(db.from("receipts").select("*")),
+      ]),
+    "inbox:" + (id || ""),
   );
+  const data = resource.value;
   effect(() => {
     let ch = db.channel("inbox" + c.uid);
     for (const table of ["messages", "receipts"])
@@ -1953,7 +3387,20 @@ function Inbox() {
       : r.game
         ? c.versus(find(c.team_challenges, find(c.matches, r.game)?.challenge))
         : c.player(r.a === c.uid ? r.b : r.a)?.name;
+  if (resource.error)
+    return (
+      <ReadFailure
+        title="Não foi possível carregar as mensagens"
+        retry={resource.retry}
+      />
+    );
   if (!data) return <Loading />;
+  if (id && !room)
+    return (
+      <Empty title="Conversa não encontrada">
+        <a href="/mensagens">Ver minhas conversas</a>
+      </Empty>
+    );
   if (!room) {
     const last = (r: Row) => messages.find((x: Row) => x.room === r.id);
     return (
@@ -2014,7 +3461,15 @@ function Inbox() {
           <div className={"bubble " + (self ? "self" : "")} key={x.id}>
             {!self && <b>{c.player(x.actor)?.name}</b>}
             {x.media && <PrivateImage path={x.media} />}
-            <div>{x.body}</div>
+            <div>
+              {/^\/post\/[0-9a-f-]{36}$/.test(x.body || "") ? (
+                <a className="sharedPost" href={x.body}>
+                  🖼 Ver publicação compartilhada ↗
+                </a>
+              ) : (
+                x.body
+              )}
+            </div>
             <small>
               {date(x.created)}{" "}
               {self &&
@@ -2068,7 +3523,9 @@ function Inbox() {
 }
 createRoot(document.getElementById("root")!).render(<App />);
 if ("serviceWorker" in navigator && import.meta.env.PROD)
-  navigator.serviceWorker.register("/sw.js");
+  navigator.serviceWorker.register("/sw.js").catch(() => {
+    /* The web app still works without offline caching. */
+  });
 
 const criteria = [
   "Técnica",
@@ -2128,6 +3585,62 @@ function until(m: Row) {
     m.contract_until.split("-").reverse().join("/")
   );
 }
+// Mount this component only for a participant or a current captain.
+function PrivateDeal({ m }: { m: Row }) {
+  const c = ctx();
+  const scope = "agreed-fee:" + c.uid + ":" + m.id;
+  const resource = useRows(
+    scope + ":" + c.revision,
+    () =>
+      read(
+        db
+          .from("agreed_fees")
+          .select("fee_cents,terms,agreed_at")
+          .eq("membership", m.id),
+      ),
+    scope,
+  );
+  const deal = resource.value?.[0];
+  return (
+    <div className="privateDeal" aria-label="Condições privadas do contrato">
+      <div className="spread">
+        <strong>Condições acertadas</strong>
+        <small>Privado</small>
+      </div>
+      <small>Visível somente ao atleta e aos capitães do time.</small>
+      {resource.error ? (
+        <ReadFailure
+          title="Não foi possível consultar o acordo"
+          retry={resource.retry}
+        />
+      ) : !resource.value ? (
+        <Loading />
+      ) : !deal ? (
+        <small>Nenhum cachê ou condição foi registrado neste vínculo.</small>
+      ) : (
+        <>
+          <b>{feeLabel(deal.fee_cents)}</b>
+          {deal.terms ? (
+            <p className="dealTerms">{deal.terms}</p>
+          ) : (
+            <small>Sem condições adicionais.</small>
+          )}
+          {deal.agreed_at && <small>Aceito em {when(deal.agreed_at)}</small>}
+          <small>
+            O cachê da ficha pública pode mudar. Aqui fica registrado o acordo
+            aceito, sem pagamento pelo aplicativo.
+          </small>
+        </>
+      )}
+    </div>
+  );
+}
+function AuthorizedDeal({ m }: { m: Row }) {
+  const c = ctx();
+  return c.uid && (m.player === c.uid || c.cap(m.team)) ? (
+    <PrivateDeal key={c.uid + ":" + m.id} m={m} />
+  ) : null;
+}
 function Contract({ p }: any) {
   const c = ctx(),
     m = c.current(p.id);
@@ -2141,6 +3654,7 @@ function Contract({ p }: any) {
           </a>
           <small>Entrada em {when(m.joined)}</small>
           <strong>{until(m)}</strong>
+          <AuthorizedDeal m={m} />
         </>
       ) : (
         <small>Sem time · Nenhum contrato ativo</small>
@@ -2226,17 +3740,22 @@ function Pro() {
 }
 function RecordEditor({ m, contract }: any) {
   const c = ctx(),
-    [marks, change] = state<number[]>(m.skills || [5, 5, 5, 5, 5]);
+    [marks, change] = state<number[]>(m.skills || [5, 5, 5, 5, 5]),
+    [expanded, setExpanded] = state(false);
   const can = contract
     ? c.cap(m.team)
     : m.player !== c.uid &&
       c.mine === m.team &&
       ["Técnico", "Capitão"].includes(c.current(c.uid)?.role);
   return (
-    <details className="record">
+    <details
+      className="record"
+      onToggle={(e) => setExpanded(e.currentTarget.open)}
+    >
       <summary>
         {c.player(m.player)?.name} · {contract ? until(m) : rating(m)}
       </summary>
+      {contract && expanded && <AuthorizedDeal m={m} />}
       {!can ? (
         <p>
           {!contract && m.player === c.uid
@@ -2312,7 +3831,11 @@ function ClubMenu() {
     adm = c.plan === "ADM",
     mine = c.team(c.mine),
     [tab, choose] = state("Elenco");
-  const t = adm && c.sub ? c.teams.find((x: Row) => x.slug === c.sub) : mine;
+  const t = c.sub
+    ? c.teams.find(
+        (x: Row) => x.slug === c.sub && (adm || c.cap(x.id) || x.id === c.mine),
+      )
+    : c.teamProfile || mine;
   if (!adm && !t && c.plan === "FREE") return <Pro />;
   return (
     <>
@@ -2417,5 +3940,217 @@ function ClubMenu() {
         </section>
       )}
     </>
+  );
+}
+
+function OfferForm({ teamId, athletes }: { teamId: string; athletes: Row[] }) {
+  const c = ctx();
+  const [selected, select] = state(athletes[0]?.id || "");
+  const p = athletes.find((x) => x.id === selected);
+  if (!athletes.length) return <p>Nenhum atleta disponível.</p>;
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const d = form(e);
+        if (!p) return;
+        c.run(async () => {
+          await rpc("invite", {
+            team: teamId,
+            player: p.id,
+            fee: p.fee_cents ?? null,
+            until: d.until,
+            terms: d.terms,
+          });
+          c.tell("Proposta enviada");
+        });
+      }}
+    >
+      <h3>Propor contratação</h3>
+      <label>
+        Atleta
+        <select
+          required
+          value={selected}
+          onChange={(e) => select(e.target.value)}
+        >
+          {athletes.map((x) => (
+            <option key={x.id} value={x.id}>
+              @{x.username}
+            </option>
+          ))}
+        </select>
+      </label>
+      <b>{feeLabel(p?.fee_cents)}</b>
+      <Field
+        name="until"
+        label="Contrato até"
+        type="date"
+        min={new Intl.DateTimeFormat("sv-SE", {
+          timeZone: "America/Sao_Paulo",
+        }).format(new Date())}
+      />
+      <textarea
+        name="terms"
+        maxLength={500}
+        placeholder="Condições, jogos e pagamento combinado"
+      />
+      <small>O pagamento é combinado diretamente entre atleta e time.</small>
+      <Submit>Enviar proposta</Submit>
+    </form>
+  );
+}
+function Offers() {
+  const c = ctx();
+  return (
+    <>
+      <h1>Propostas</h1>
+      {!(c.invitations || []).length && (
+        <Empty title="Nenhuma proposta no momento" />
+      )}
+      {(c.invitations || []).map((x: Row) => {
+        const received = x.player === c.uid;
+        return (
+          <section key={x.team + x.player}>
+            <Person p={received ? c.team(x.team) : c.player(x.player)} />
+            <p>
+              <strong>{feeLabel(x.fee_cents)}</strong>
+            </p>
+            {x.offered_until && (
+              <p>
+                Contrato até {x.offered_until.split("-").reverse().join("/")}
+              </p>
+            )}
+            {x.terms && <p>{x.terms}</p>}
+            <div className="row">
+              {received ? (
+                <>
+                  <button
+                    className="btn green"
+                    disabled={!!c.mine || c.busy}
+                    onClick={() => c.run(() => rpc("join", { team: x.team }))}
+                  >
+                    Aceitar proposta
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={() =>
+                      c.run(() => rpc("decline", { team: x.team }))
+                    }
+                  >
+                    Recusar
+                  </button>
+                </>
+              ) : (
+                <button
+                  className="btn"
+                  onClick={() =>
+                    c.run(() =>
+                      rpc("withdraw", { team: x.team, player: x.player }),
+                    )
+                  }
+                >
+                  Retirar proposta
+                </button>
+              )}
+            </div>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+function TeamGallery({ id }: { id: string }) {
+  const c = ctx();
+  const resource = useRows(
+    id + ":" + c.revision,
+    () =>
+      read(
+        db
+          .from("posts")
+          .select("*")
+          .eq("publisher", id)
+          .order("created", { ascending: false }),
+      ),
+    "gallery:" + id,
+  );
+  const posts = resource.value;
+  return (
+    <section>
+      <div className="spread">
+        <h2>Publicações do time</h2>
+        {c.cap(id) && (
+          <button
+            className="btn"
+            onClick={() => {
+              c.switchProfile(id);
+              go("/postar");
+            }}
+          >
+            Publicar
+          </button>
+        )}
+      </div>
+      {resource.error ? (
+        <ReadFailure
+          title="Não foi possível carregar as publicações do time"
+          retry={resource.retry}
+        />
+      ) : !posts ? (
+        <Loading />
+      ) : posts.length ? (
+        <div className="gallery">
+          {posts.map((x: Row) => (
+            <a key={x.id} href={"/post/" + x.id}>
+              <Media mini p={x} />
+            </a>
+          ))}
+        </div>
+      ) : (
+        <p>Nenhuma publicação do clube.</p>
+      )}
+    </section>
+  );
+}
+
+// Older installations have personal follows only until migration 004.
+async function teamFollowers(request: any) {
+  const { data, error } = await request;
+  if (error?.code === "PGRST205") return false;
+  if (error) throw error;
+  return data;
+}
+function TeamFollow({ id }: { id: string }) {
+  const c = ctx();
+  const resource = useRows(
+    id + ":" + c.revision,
+    () => teamFollowers(db.from("team_follows").select("actor").eq("team", id)),
+    "follows:" + id,
+  );
+  const follows = resource.value;
+  if (follows === false) return null;
+  if (resource.error)
+    return (
+      <ReadFailure
+        title="Não foi possível carregar seguidores"
+        retry={resource.retry}
+      />
+    );
+  const on = follows?.some((x: Row) => x.actor === c.uid);
+  return (
+    <div className="spread line">
+      <b>
+        {follows === null
+          ? "Carregando seguidores…"
+          : follows.length + " seguidores"}
+      </b>
+      <button
+        className={"btn " + (on ? "" : "green")}
+        disabled={resource.loading || c.busy}
+        onClick={() => toggle("team_follows", "team", id, c, !!on)}
+      >
+        {on ? "Seguindo" : "+ Seguir time"}
+      </button>
+    </div>
   );
 }

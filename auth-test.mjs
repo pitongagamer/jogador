@@ -7,6 +7,7 @@ import {
   readCooldown,
   saveCooldown,
   secondsLeft,
+  safeReturnPath,
 } from "./src/authPolicy.mjs";
 assert.equal(
   classifyAuthError({ code: "over_email_send_rate_limit", status: 429 }).type,
@@ -50,3 +51,16 @@ assert.deepEqual([...store.keys()], [cooldownKey]);
 console.log(
   "OK: mensagens Auth, cadastro duplicado neutro, cooldown e privacidade",
 );
+
+assert.equal(safeReturnPath("/jogadores?city=Tatui"), "/jogadores?city=Tatui");
+assert.equal(safeReturnPath("/post/abc-123"), "/post/abc-123");
+for (const target of [
+  "https://evil.example/",
+  "//evil.example/",
+  "/\\evil.example",
+  "/entrar?voltar=/postar",
+  "/not-app",
+  "/jogadores/../../evil",
+])
+  assert.equal(safeReturnPath(target), "/");
+console.log("OK: retorno após login restrito às rotas internas");

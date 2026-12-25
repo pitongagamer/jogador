@@ -1,5 +1,4 @@
 import { createClient } from "@supabase/supabase-js";
-import { z } from "zod";
 export const db = createClient(
   "https://zierjtacgmampicregxt.supabase.co",
   "sb_publishable_GBXcmwfJeOyagx06g221dQ_FS6D-XzQ",
@@ -24,23 +23,6 @@ export const states =
   "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(
     " ",
   );
-export const profile = z.object({
-  username: z
-    .string()
-    .regex(
-      /^[a-z0-9_]{3,30}$/,
-      "Use de 3 a 30 letras minúsculas, números ou _",
-    ),
-  name: z.string().trim().min(2).max(70),
-  city: z.string().trim().min(1),
-  uf: z.string().length(2),
-  height: z.coerce.number().int().min(80).max(250),
-  age: z.coerce.number().int().min(13).max(100),
-  sport: z.string(),
-  pos: z.string(),
-  dominant: z.string(),
-  availability: z.string(),
-});
 export const href = (p: Row) => "/atleta/" + p.username;
 export function go(url: string) {
   history.pushState({}, "", url);
@@ -63,7 +45,7 @@ export async function read(req: any): Promise<any> {
 export const rpc = (op: string, d: Row) => read(db.rpc("action", { op, d }));
 export const pic = (s: string) =>
   db.storage.from("media").getPublicUrl(s).data.publicUrl;
-export async function upload(file: File, id: string, room = "", video = false) {
+export async function validateMedia(file: File, room = "", video = false) {
   if (!file?.size) throw Error("Selecione um arquivo.");
   if (
     ![
@@ -77,17 +59,34 @@ export async function upload(file: File, id: string, room = "", video = false) {
     throw Error("Verifique o formato e o tamanho do arquivo.");
   if (file.type.startsWith("video")) {
     const el = document.createElement("video");
-    el.src = URL.createObjectURL(file);
+    const url = URL.createObjectURL(file);
+    el.preload = "metadata";
     try {
       await new Promise((ok, no) => {
-        el.onloadedmetadata = () =>
+        const timeout = setTimeout(
+          () => no(Error("Não foi possível ler a duração do vídeo.")),
+          10000,
+        );
+        el.onloadedmetadata = () => {
+          clearTimeout(timeout);
           el.duration <= 90 ? ok(true) : no(Error("Envie até 90 segundos."));
-        el.onerror = () => no(Error("Vídeo incompatível."));
+        };
+        el.onerror = () => {
+          clearTimeout(timeout);
+          no(Error("Vídeo incompatível."));
+        };
+        el.src = url;
       });
     } finally {
-      URL.revokeObjectURL(el.src);
+      el.onloadedmetadata = null;
+      el.onerror = null;
+      el.removeAttribute("src");
+      URL.revokeObjectURL(url);
     }
   }
+}
+export async function upload(file: File, id: string, room = "", video = false) {
+  await validateMedia(file, room, video);
   const path =
     (room ? room + "/" : "") +
     id +
@@ -99,7 +98,7 @@ export async function upload(file: File, id: string, room = "", video = false) {
   return path;
 }
 export const tables = [
-  "athletes",
+  "player_directory",
   "team_members",
   "teams",
   "team_challenges",
@@ -108,21 +107,46 @@ export const tables = [
   "invitations",
   "conversations",
   "notifications",
-  "receipts",
   "saves",
 ];
+// The public API returns only a bounded number of rows per request.
+async function readDirectoryPages(table: string): Promise<Row[]> {
+  const size = 500;
+  const rows: Row[] = [];
+  for (let start = 0; ; start += size) {
+    const page = await read(
+      db
+        .from(table)
+        .select("*")
+        .order("id")
+        .range(start, start + size - 1),
+    );
+    rows.push(...page);
+    if (page.length < size) return rows;
+  }
+}
 export async function loadAll(uid: string) {
-  const entries = await Promise.all(
-    tables.slice(0, uid ? undefined : 5).map(async (t) => {
-      let req = db.from(t).select("*");
-      if (t === "notifications")
-        req = req.order("created", { ascending: false }).limit(80);
-      if (t === "follows") req = req.eq("actor", uid);
-      return [t, await read(req)];
-    }),
-  );
+  const [entries, plan] = await Promise.all([
+    Promise.all(
+      tables.slice(0, uid ? undefined : 5).map(async (t) => {
+        if (["player_directory", "teams", "team_members"].includes(t))
+          return [t, await readDirectoryPages(t)];
+        let req = db.from(t).select("*");
+        if (t === "notifications")
+          req = req.order("created", { ascending: false }).limit(80);
+        if (t === "follows") req = req.eq("actor", uid);
+        return [t, await read(req)];
+      }),
+    ),
+    uid ? read(db.rpc("my_plan")) : Promise.resolve("FREE"),
+  ]);
   return {
-    ...Object.fromEntries(entries),
-    plan: uid ? await read(db.rpc("my_plan")) : "FREE",
+    ...Object.fromEntries(
+      entries.map(([key, value]) => [
+        key === "player_directory" ? "athletes" : key,
+        value,
+      ]),
+    ),
+    plan,
   };
 }

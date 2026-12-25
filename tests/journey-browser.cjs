@@ -1,0 +1,575 @@
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const ids = {
+  captain: "11111111-1111-4111-8111-111111111111",
+  athlete: "22222222-2222-4222-8222-222222222222",
+  team: "33333333-3333-4333-8333-333333333333",
+  member: "44444444-4444-4444-8444-444444444444",
+  outsider: "88888888-8888-4888-8888-888888888888",
+};
+const base = {
+  age: 24,
+  height: 178,
+  dominant: "Direito",
+  sport: "Futebol",
+  pos: "Meia",
+  secondary: [],
+  availability: "Disponível",
+  uf: "SP",
+  games: 3,
+  wins: 1,
+  goals: 1,
+  assists: 1,
+  cards: 0,
+  fair: 10,
+  following: 0,
+  followers: 0,
+  worth: 1000,
+};
+const profiles = [
+  {
+    ...base,
+    id: ids.captain,
+    username: "capitao",
+    name: "Capitão Teste",
+    city: "Tatuí",
+    fee_cents: 0,
+  },
+  {
+    ...base,
+    id: ids.athlete,
+    username: "atleta",
+    name: "Atleta Teste",
+    city: "Boituva",
+    fee_cents: 8000,
+  },
+];
+const teams = [
+  {
+    id: ids.team,
+    owner_id: ids.captain,
+    name: "União Teste",
+    slug: "uniao-teste",
+    sport: "Futebol",
+    city: "Tatuí",
+    uf: "SP",
+  },
+];
+const members = [
+  {
+    id: ids.member,
+    team: ids.team,
+    player: ids.captain,
+    role: "Capitão",
+    joined: "2026-01-01",
+    left_at: null,
+  },
+];
+const invitations = [];
+const deals = [];
+const dealReads = [];
+const calls = [];
+const posts = [],
+  messages = [],
+  rooms = [],
+  uploads = [];
+const smallPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jM0cAAAAASUVORK5CYII=",
+  "base64",
+);
+const postId = "66666666-6666-4666-8666-666666666666";
+const roomId = "77777777-7777-4777-8777-777777777777";
+function fakeSession(id) {
+  const user = {
+    id,
+    aud: "authenticated",
+    role: "authenticated",
+    email: "fixture@example.invalid",
+    app_metadata: {},
+    user_metadata: {},
+    created_at: "2026-01-01T00:00:00Z",
+  };
+  const expires_at = Math.floor(Date.now() / 1000) + 7200;
+  return {
+    access_token:
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9." +
+      Buffer.from(
+        JSON.stringify({
+          sub: id,
+          role: "authenticated",
+          exp: expires_at,
+          iat: expires_at - 7200,
+        }),
+      ).toString("base64url") +
+      ".fixture",
+    refresh_token: "fixture",
+    expires_at,
+    expires_in: 7200,
+    token_type: "bearer",
+    user,
+  };
+}
+async function contextFor(browser, id) {
+  const page = await browser.newPage({
+    viewport: { width: 360, height: 800 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const errors = [];
+  page.on("pageerror", (e) => {
+    errors.push(e.message);
+    console.error("PAGE ERROR:", e.message);
+  });
+  if (id)
+    await page.addInitScript(
+      ({ session }) =>
+        localStorage.setItem(
+          "sb-zierjtacgmampicregxt-auth-token",
+          JSON.stringify(session),
+        ),
+      { session: fakeSession(id) },
+    );
+  await page.routeWebSocket("wss://zierjtacgmampicregxt.supabase.co/**", (ws) =>
+    ws.close(),
+  );
+  await page.route(
+    "https://zierjtacgmampicregxt.supabase.co/**",
+    async (route) => {
+      const req = route.request(),
+        url = new URL(req.url()),
+        table = url.pathname.split("/").pop();
+      const reply = (data) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          headers: {
+            "access-control-allow-origin": "*",
+            "access-control-allow-headers": "*",
+            "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
+          },
+          body: JSON.stringify(data),
+        });
+      if (req.method() === "OPTIONS") return reply({});
+      if (url.pathname.includes("/auth/v1/user"))
+        return reply(fakeSession(id).user);
+      if (url.pathname.includes("/storage/v1/object/public/"))
+        return route.fulfill({
+          status: 200,
+          contentType: "image/png",
+          body: smallPng,
+        });
+      if (
+        url.pathname.includes("/storage/v1/object/") &&
+        req.method() === "POST"
+      ) {
+        uploads.push(url.pathname);
+        return reply({ Key: url.pathname.split("/storage/v1/object/")[1] });
+      }
+      if (table === "my_plan") return reply("FREE");
+      if (table === "agreed_fees") {
+        dealReads.push(id);
+        const filter = url.searchParams.get("membership");
+        return reply(
+          deals.filter((x) => {
+            const member = members.find((m) => m.id === x.membership);
+            return (
+              "eq." + x.membership === filter &&
+              id &&
+              (member.player === id ||
+                teams.some((t) => t.owner_id === id && t.id === member.team))
+            );
+          }),
+        );
+      }
+      if (table === "posts") {
+        const postFilter = url.searchParams.get("id");
+        const publisherFilter = url.searchParams.get("publisher");
+        if (req.method() === "POST") {
+          posts.push({
+            ...req.postDataJSON(),
+            id: postId,
+            created: new Date().toISOString(),
+            post_likes: [],
+            post_comments: [],
+          });
+          return reply(null);
+        }
+        if (req.method() === "PATCH") {
+          const target = posts.find((x) => "eq." + x.id === postFilter);
+          assert(target);
+          Object.assign(target, req.postDataJSON(), {
+            edited_at: new Date().toISOString(),
+          });
+          return reply({ id: target.id });
+        }
+        return reply(
+          posts.filter(
+            (x) =>
+              (!postFilter || postFilter === "eq." + x.id) &&
+              (!publisherFilter ||
+                (publisherFilter === "is.null"
+                  ? !x.publisher
+                  : publisherFilter === "eq." + x.publisher)),
+          ),
+        );
+      }
+      if (table === "messages" && req.method() === "POST") {
+        messages.push(req.postDataJSON());
+        return reply(null);
+      }
+      if (table === "action") {
+        const args = req.postDataJSON();
+        calls.push(args);
+        if (args.op === "dm") {
+          if (!rooms.length)
+            rooms.push({ id: roomId, a: id, b: args.d.player });
+          return reply(roomId);
+        }
+        if (args.op === "invite")
+          invitations.push({
+            team: args.d.team,
+            player: args.d.player,
+            fee_cents: args.d.fee,
+            offered_until: args.d.until,
+            terms: args.d.terms,
+          });
+        if (args.op === "join") {
+          const i = invitations.findIndex(
+            (x) => x.player === id && x.team === args.d.team,
+          );
+          assert(i >= 0);
+          const [accepted] = invitations.splice(i, 1);
+          const membership = "55555555-5555-4555-8555-555555555555";
+          deals.push({
+            membership,
+            fee_cents: accepted.fee_cents,
+            terms: accepted.terms,
+            agreed_at: "2026-12-25T12:00:00Z",
+          });
+          members.push({
+            id: membership,
+            team: args.d.team,
+            player: id,
+            role: "Atleta",
+            joined: "2026-12-25",
+            contract_until: accepted.offered_until,
+            left_at: null,
+          });
+        }
+        return reply(null);
+      }
+      return reply(
+        {
+          player_directory: profiles,
+          teams,
+          team_members: members,
+          invitations: invitations.filter(
+            (x) =>
+              id &&
+              (x.player === id ||
+                teams.some((t) => t.id === x.team && t.owner_id === id)),
+          ),
+          conversations: rooms,
+          messages,
+        }[table] || [],
+      );
+    },
+  );
+  return { page, errors };
+}
+async function testClips(browser, root) {
+  const cap = await contextFor(browser, ids.captain);
+  const p = cap.page;
+  try {
+    const webm = await p.evaluate(async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 180;
+      canvas.height = 320;
+      const ctx = canvas.getContext("2d");
+      const recorder = new MediaRecorder(canvas.captureStream(12), {
+        mimeType: "video/webm",
+      });
+      const blob = new Promise(
+        (resolve) => (recorder.ondataavailable = (e) => resolve(e.data)),
+      );
+      recorder.start();
+      for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = i % 2 ? "green" : "black";
+        ctx.fillRect(0, 0, 180, 320);
+        await new Promise((r) => setTimeout(r, 80));
+      }
+      recorder.stop();
+      return Array.from(new Uint8Array(await (await blob).arrayBuffer()));
+    });
+    const clips = [1, 2].map((n) => ({
+      actor: ids.athlete,
+      created: new Date().toISOString(),
+      id: postId.slice(0, -1) + n,
+      media: n + ".webm",
+      caption: "Lance " + n,
+      video: true,
+      post_likes: [],
+      post_comments: [],
+    }));
+    let likes = 0;
+    await p.route("**/rest/v1/posts?*", (r) =>
+      r.fulfill({
+        json: r.request().url().includes("video=eq.true") ? clips : [],
+      }),
+    );
+    await p.route("**/rest/v1/post_likes*", (r) => {
+      likes++;
+      return r.fulfill({ json: null });
+    });
+    await p.route("**/*.webm", (r) =>
+      r.fulfill({ contentType: "video/webm", body: Buffer.from(webm) }),
+    );
+    await p.goto(root);
+    p.setDefaultTimeout(10000);
+    await p.getByRole("button", { name: "Vídeos", exact: true }).click();
+    const d = p.locator("dialog");
+    await d.getByText("Lance 1").waitFor();
+    await p.waitForFunction(
+      () => document.querySelector("dialog video")?.currentTime > 0,
+    );
+    await d.getByLabel("Ativar som").click();
+    const client = await p.context().newCDPSession(p);
+    async function touch(type, x, y) {
+      await client.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+      });
+    }
+    await touch("touchStart", 160, 500);
+    await touch("touchMove", 160, 200);
+    await touch("touchEnd");
+    await d.getByText("Lance 2").waitFor();
+    assert.equal(await d.locator("video").evaluate((v) => v.muted), false);
+    await p.touchscreen.tap(140, 330);
+    await p.touchscreen.tap(140, 330);
+    await p.waitForTimeout(500);
+    await d.getByLabel("Comentários", { exact: true }).click();
+    await d.getByPlaceholder("Comente o lance").waitFor();
+    await d.getByLabel("Fechar comentários").click();
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.keyboard.press("ArrowUp");
+    await d.getByText("Lance 1").waitFor();
+    await p.keyboard.press("Escape");
+    await d.waitFor({ state: "detached" });
+    assert.equal(likes, 1);
+    assert.deepEqual(cap.errors, []);
+  } finally {
+    await p.close();
+  }
+}
+(async () => {
+  const launch = {};
+  if (process.env.JOGADOR_TEST_CHROMIUM)
+    launch.executablePath = process.env.JOGADOR_TEST_CHROMIUM;
+  if (process.env.JOGADOR_TEST_NO_SANDBOX === "1")
+    launch.args = ["--no-sandbox"];
+  const browser = await chromium.launch(launch);
+  const root = process.env.JOGADOR_TEST_URL || "http://127.0.0.1:4173";
+  try {
+    await testClips(browser, root);
+    const cap = await contextFor(browser, ids.captain);
+    const p = cap.page;
+    await p.goto(root);
+    const near = p.getByRole("link", { name: /Encontrar atletas disponíveis/ });
+    await near.waitFor();
+    assert.match(await near.innerText(), /Até 50 km de Tatuí/);
+    await near.click();
+    await p.getByRole("heading", { name: "Jogadores", exact: true }).waitFor();
+    assert.equal(new URL(p.url()).searchParams.get("radius"), "50");
+    assert.equal(new URL(p.url()).searchParams.get("available"), "1");
+    assert.equal(new URL(p.url()).searchParams.get("city"), "Tatuí");
+    await p.locator(".directoryPlayer").waitFor();
+    assert.equal(await p.locator(".directoryPlayer").count(), 1);
+    await p.getByRole("button", { name: "Abrir menu" }).click();
+    await p
+      .getByRole("navigation", { name: "Atalhos da conta" })
+      .getByRole("link", { name: "Propostas" })
+      .waitFor();
+    assert.equal(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await p.getByLabel("Alternar perfil no celular").selectOption(ids.team);
+    await p
+      .getByRole("heading", { name: "União Teste", exact: true })
+      .waitFor();
+    await p.locator("footer").getByRole("link", { name: "Publicar" }).click();
+    await p.getByRole("heading", { name: "Nova publicação" }).waitFor();
+    assert.equal(
+      await p.locator("main form select").first().inputValue(),
+      ids.team,
+    );
+    assert.equal(
+      await p
+        .locator('main select[name="sport"],main select[name="pos"]')
+        .count(),
+      0,
+    );
+    await p.locator('main input[type="file"][multiple]').setInputFiles([
+      { name: "primeira.png", mimeType: "image/png", buffer: smallPng },
+      { name: "segunda.png", mimeType: "image/png", buffer: smallPng },
+    ]);
+    await p.getByRole("button", { name: "Mover mídia 2 para trás" }).click();
+    assert.match(
+      await p.locator(".mediaOrder").first().innerText(),
+      /1\. segunda\.png/,
+    );
+    await p.locator("main form select").nth(1).selectOption("square");
+    await p.locator("main form select").nth(2).selectOption("Vibrante");
+    await p
+      .getByPlaceholder("Ex.: Golaço no último minuto")
+      .fill("Treino de hoje");
+    await p
+      .getByLabel("Legenda da publicação")
+      .fill("Publicação fictícia do time");
+    await p
+      .locator("main")
+      .getByRole("button", { name: "Publicar", exact: true })
+      .click();
+    await p.getByText("Publicação fictícia do time", { exact: true }).waitFor();
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].publisher, ids.team);
+    assert.equal(posts[0].slides.length, 1);
+    const canvas = p.locator(".mediaCanvas").first();
+    await canvas.scrollIntoViewIfNeeded();
+    await canvas.dispatchEvent("touchstart", {
+      touches: [{ identifier: 1, clientX: 240, clientY: 150 }],
+    });
+    await canvas.dispatchEvent("touchend", {
+      changedTouches: [{ identifier: 1, clientX: 40, clientY: 150 }],
+    });
+    await p
+      .locator(".slideDots [aria-current=true][aria-label='Ver mídia 2']")
+      .waitFor();
+    await p.getByLabel("Ver mídia 1").click();
+    assert.equal(posts[0].design.filter, "Vibrante");
+    assert.equal(uploads.length, 2);
+    await p
+      .locator("main")
+      .getByRole("link", { name: "Editar", exact: true })
+      .click();
+    await p.getByRole("heading", { name: "Editar publicação" }).waitFor();
+    assert.equal(
+      await p.getByLabel("Legenda da publicação").inputValue(),
+      "Publicação fictícia do time",
+    );
+    await p.getByLabel("Legenda da publicação").fill("Legenda corrigida");
+    await p.getByRole("button", { name: "Salvar alterações" }).click();
+    await p.getByText("Legenda corrigida", { exact: true }).waitFor();
+    assert.equal(posts[0].caption, "Legenda corrigida");
+    assert.equal(uploads.length, 2);
+    await p.getByText("Enviar a alguém", { exact: true }).click();
+    await p
+      .locator("main details")
+      .filter({ hasText: "Enviar a alguém" })
+      .getByRole("button", { name: "Enviar", exact: true })
+      .click();
+    await p
+      .getByText("Publicação enviada para Atleta Teste", { exact: false })
+      .waitFor();
+    assert.equal(messages[0].body, "/post/" + postId);
+    await p.getByRole("link", { name: "Perfil ativo" }).click();
+    await p
+      .getByRole("heading", { name: "União Teste", exact: true })
+      .waitFor();
+    await p.getByRole("link", { name: "Buscar jogadores" }).click();
+    await p.getByRole("heading", { name: "Jogadores", exact: true }).waitFor();
+    assert.equal(await p.locator(".directoryPlayer").count(), 1);
+    await p.getByRole("link", { name: "Ver ficha" }).click();
+    await p
+      .getByRole("heading", { name: "Atleta Teste", exact: true })
+      .waitFor();
+    await p.getByRole("heading", { name: "Propor contratação" }).waitFor();
+    await p.locator('input[name="until"]').fill("2027-12-31");
+    await p
+      .locator('textarea[name="terms"]')
+      .fill("Teste local, 80 reais por partida.");
+    await p.getByRole("button", { name: "Enviar proposta" }).click();
+    await p.getByText("Proposta enviada", { exact: false }).waitFor();
+    assert.equal(calls.filter((x) => x.op === "invite").length, 1);
+    assert.equal(invitations[0].fee_cents, 8000);
+    await p.getByRole("button", { name: "Abrir menu" }).click();
+    await p
+      .getByRole("navigation", { name: "Atalhos da conta" })
+      .getByRole("link", { name: "Propostas" })
+      .click();
+    await p.getByRole("button", { name: "Retirar proposta" }).waitFor();
+    assert.match(await p.locator("main").innerText(), /80,00/);
+    const athlete = await contextFor(browser, ids.athlete);
+    const a = athlete.page;
+    await a.goto(root);
+    await a.getByRole("link", { name: /Disponibilidade e cachê/ }).waitFor();
+    await a
+      .getByRole("link", { name: /Minhas propostas.*1 proposta recebida/ })
+      .click();
+    await a.getByRole("button", { name: "Aceitar proposta" }).click();
+    await a.getByText("Nenhuma proposta no momento").waitFor();
+    assert.equal(calls.filter((x) => x.op === "join").length, 1);
+    assert(
+      members.some((x) => x.player === ids.athlete && x.team === ids.team),
+    );
+    // The public profile rate can change, but the agreed amount stays private.
+    profiles[1].fee_cents = 12000;
+    await a.goto(root + "/atleta/atleta");
+    const privatePanel = a.getByLabel("Condições privadas do contrato");
+    await privatePanel
+      .getByText("Teste local, 80 reais por partida.")
+      .waitFor();
+    assert.match(await privatePanel.innerText(), /80,00/);
+    assert.match(await a.locator(".player").innerText(), /120,00/);
+    await p.goto(root + "/painel");
+    await p.getByRole("button", { name: "Contratos" }).click();
+    await p.locator("summary").filter({ hasText: "Atleta Teste" }).click();
+    await p.getByText("Teste local, 80 reais por partida.").waitFor();
+    assert.match(
+      await p.getByLabel("Condições privadas do contrato").innerText(),
+      /80,00/,
+    );
+    const count = dealReads.length;
+    const guest = await contextFor(browser);
+    await guest.page.goto(root + "/atleta/atleta");
+    await guest.page.getByText("Contrato com o time").waitFor();
+    assert.equal(
+      await guest.page.getByLabel("Condições privadas do contrato").count(),
+      0,
+    );
+    profiles.push({
+      ...base,
+      id: ids.outsider,
+      username: "outro",
+      name: "Outro teste",
+      city: "Tatuí",
+      fee_cents: null,
+    });
+    const other = await contextFor(browser, ids.outsider);
+    await other.page.goto(root + "/atleta/atleta");
+    await other.page.getByText("Contrato com o time").waitFor();
+    assert.equal(
+      await other.page.getByLabel("Condições privadas do contrato").count(),
+      0,
+    );
+    assert.equal(dealReads.length, count);
+    assert.equal(
+      cap.errors.length +
+        athlete.errors.length +
+        guest.errors.length +
+        other.errors.length,
+      0,
+    );
+    console.log(
+      "OK: nearby shortcuts, captain mobile menu, team switch, carousel/reorder, post/edit/share, recruitment, proposal at R$80, athlete accepts, private agreed terms visible only to athlete/captain",
+    );
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

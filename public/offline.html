@@ -1,1 +1,45 @@
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Jogador</title><body style="background:#101817;color:white;text-align:center;padding:20vh 1em;font:18px system-ui"><img width=76 src=/icon.svg><h1>Você está offline</h1><a style="color:#b6fa40" href="/">Tentar novamente</a>
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jogador · Sem conexão</title>
+    <meta name="theme-color" content="#101817" />
+  </head>
+  <body
+    style="
+      background: #101817;
+      color: white;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: 24px;
+      box-sizing: border-box;
+      text-align: center;
+      font: 18px system-ui;
+    "
+  >
+    <main style="max-width: 400px">
+      <img width="76" src="/icon.svg" alt="Jogador" />
+      <h1>Você está offline</h1>
+      <p style="color: #c9d3cf">
+        Confira sua conexão para voltar a acompanhar seus jogadores, times e
+        mensagens.
+      </p>
+      <button
+        style="
+          border: 0;
+          border-radius: 12px;
+          padding: 12px 24px;
+          background: #b6fa40;
+          color: #101817;
+          font: 600 16px system-ui;
+        "
+        onclick="location.reload()"
+      >
+        Tentar novamente
+      </button>
+    </main>
+  </body>
+</html>
