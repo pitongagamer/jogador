@@ -1438,3 +1438,26 @@ audio {
 .signedInPending {
   color: #c8d3cf;
 }
+.readFailure {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 14px;
+  border: 1px solid #efdbce;
+  border-radius: 14px;
+  background: #fff9f5;
+  color: #583a29;
+  overflow-wrap: anywhere;
+}
+.readFailure small {
+  color: #695448;
+}
+.marketChartSlot {
+  min-width: 0;
+  display: grid;
+  align-items: center;
+}
+.marketChartSlot p {
+  margin: 7px 0;
+  font-size: 13px;
+}

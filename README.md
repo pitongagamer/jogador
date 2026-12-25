@@ -55,3 +55,17 @@ municípios por UF e organiza os dados em três grupos. O roteiro
 `node tests/auth-onboarding-browser.cjs` simula cadastro, limite de e-mail,
 login, recuperação de acesso, criação de perfil e retorno à rota solicitada
 sem criar contas ou enviar e-mails reais.
+
+### Desempenho e conexão
+O gráfico de valor de mercado e o validador de cadastro são carregados só
+quando necessários. A ficha carrega as abas sob demanda e a interface
+mostra um erro com opção de tentar novamente quando uma leitura falha.
+O cache PWA guarda apenas arquivos estáticos da versão e uma tela offline,
+com limite de 48 assets; não guarda dados de conversas ou da API.
+
+Para validar os recursos divididos e a recuperação de falhas, execute
+`npm run build`, `npx vite preview --port 4173` e, em outro terminal com
+Playwright, `node tests/performance-browser.cjs`. Os dados e falhas são simulados.
+
+O roteiro `node tests/pwa-browser.cjs` usa a mesma prévia de produção
+para simular perda e retorno da internet e verificar a retomada da busca.

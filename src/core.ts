@@ -1,5 +1,4 @@
 import { createClient } from "@supabase/supabase-js";
-import { z } from "zod";
 export const db = createClient(
   "https://zierjtacgmampicregxt.supabase.co",
   "sb_publishable_GBXcmwfJeOyagx06g221dQ_FS6D-XzQ",
@@ -24,39 +23,6 @@ export const states =
   "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(
     " ",
   );
-export const profile = z.object({
-  username: z
-    .string()
-    .regex(
-      /^[a-z0-9_]{3,30}$/,
-      "Use de 3 a 30 letras minúsculas, números ou _",
-    ),
-  name: z
-    .string()
-    .trim()
-    .min(2, "Informe seu nome esportivo.")
-    .max(70, "Use até 70 caracteres no nome."),
-  city: z
-    .string()
-    .trim()
-    .min(1, "Informe sua cidade.")
-    .max(100, "Informe apenas o município."),
-  uf: z.string().refine((v) => states.includes(v), "Escolha a UF."),
-  height: z.coerce
-    .number()
-    .int("Informe a altura em centímetros inteiros.")
-    .min(80, "Altura mínima: 80 cm.")
-    .max(250, "Altura máxima: 250 cm."),
-  age: z.coerce
-    .number()
-    .int("Informe a idade em anos.")
-    .min(13, "A idade mínima é 13 anos.")
-    .max(100, "Informe uma idade válida."),
-  sport: z.string().refine((v) => sports.includes(v), "Escolha a modalidade."),
-  pos: z.string().refine((v) => positions.includes(v), "Escolha sua posição."),
-  dominant: z.string(),
-  availability: z.string(),
-});
 export const href = (p: Row) => "/atleta/" + p.username;
 export function go(url: string) {
   history.pushState({}, "", url);
@@ -141,7 +107,6 @@ export const tables = [
   "invitations",
   "conversations",
   "notifications",
-  "receipts",
   "saves",
 ];
 // The public API returns only a bounded number of rows per request.
@@ -161,17 +126,20 @@ async function readDirectoryPages(table: string): Promise<Row[]> {
   }
 }
 export async function loadAll(uid: string) {
-  const entries = await Promise.all(
-    tables.slice(0, uid ? undefined : 5).map(async (t) => {
-      if (["player_directory", "teams", "team_members"].includes(t))
-        return [t, await readDirectoryPages(t)];
-      let req = db.from(t).select("*");
-      if (t === "notifications")
-        req = req.order("created", { ascending: false }).limit(80);
-      if (t === "follows") req = req.eq("actor", uid);
-      return [t, await read(req)];
-    }),
-  );
+  const [entries, plan] = await Promise.all([
+    Promise.all(
+      tables.slice(0, uid ? undefined : 5).map(async (t) => {
+        if (["player_directory", "teams", "team_members"].includes(t))
+          return [t, await readDirectoryPages(t)];
+        let req = db.from(t).select("*");
+        if (t === "notifications")
+          req = req.order("created", { ascending: false }).limit(80);
+        if (t === "follows") req = req.eq("actor", uid);
+        return [t, await read(req)];
+      }),
+    ),
+    uid ? read(db.rpc("my_plan")) : Promise.resolve("FREE"),
+  ]);
   return {
     ...Object.fromEntries(
       entries.map(([key, value]) => [
@@ -179,6 +147,6 @@ export async function loadAll(uid: string) {
         value,
       ]),
     ),
-    plan: uid ? await read(db.rpc("my_plan")) : "FREE",
+    plan,
   };
 }

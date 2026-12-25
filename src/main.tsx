@@ -44,14 +44,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  LineChart,
-  Line,
-  Tooltip,
-  ResponsiveContainer,
-  XAxis,
-  YAxis,
-} from "recharts";
-import {
   db,
   go,
   read,
@@ -64,13 +56,13 @@ import {
   sports,
   positions,
   states,
-  profile,
   date,
   href,
   type Row,
 } from "./core";
 import "./style.css";
 const PlayersDirectory = lazy(() => import("./PlayersDirectory"));
+const MarketChart = lazy(() => import("./MarketChart"));
 const C = createContext<Row>({});
 const ctx = () => useContext(C);
 const find = (list: Row[], id: string) => list?.find((x) => x.id === id);
@@ -93,30 +85,67 @@ const navigate = (e: any) => {
     go(a.pathname + a.search);
   }
 };
-function useRows(key: string, fn: () => Promise<any>) {
-  const [value, set] = state<any>(null),
-    { report } = ctx();
+function useRows(key: string, fn: () => Promise<any>, scope = key) {
+  const [result, setResult] = state<{
+    scope: string;
+    value: any;
+    error: boolean;
+    loading: boolean;
+  }>({ scope, value: null, error: false, loading: true });
+  const [attempt, setAttempt] = state(0);
   effect(() => {
     let active = true;
-    fn()
-      .then((d) => active && set(d))
-      .catch((e) => {
-        if (active) {
-          report(e);
-          set([]);
-        }
+    setResult((previous) => ({
+      scope,
+      value: previous.scope === scope ? previous.value : null,
+      error: false,
+      loading: true,
+    }));
+    Promise.resolve()
+      .then(fn)
+      .then((value) => {
+        if (active) setResult({ scope, value, error: false, loading: false });
+      })
+      .catch(() => {
+        if (active)
+          setResult({ scope, value: null, error: true, loading: false });
       });
     return () => {
       active = false;
     };
-  }, [key]);
-  return value;
+  }, [key, scope, attempt]);
+  return {
+    ...(result.scope === scope
+      ? result
+      : { value: null, error: false, loading: true }),
+    retry: () => setAttempt((v) => v + 1),
+  };
+}
+class ChunkBoundary extends React.Component<
+  { children: React.ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? (
+      <ReadFailure
+        title="Não foi possível carregar este recurso"
+        retry={() => location.reload()}
+      />
+    ) : (
+      this.props.children
+    );
+  }
 }
 function App() {
   const [session, setSession] = state<any>(undefined),
     [url, setUrl] = state(location.pathname + location.search),
-    [data, setData] = state<Row>({}),
+    [storedData, setData] = state<Row>({}),
     [revision, rev] = state(0),
+    [globalRevision, globalRev] = state(0),
     [msg, tell] = state(""),
     [busy, setBusy] = state(false),
     [fault, fail] = state(false),
@@ -135,7 +164,11 @@ function App() {
     return () => removeEventListener("keydown", onKey);
   }, [mobileMenu]);
   const uid = session?.user.id || "",
-    refresh = () => rev((x) => x + 1);
+    refresh = () => {
+      rev((x) => x + 1);
+      globalRev((x) => x + 1);
+    };
+  const data = storedData.uid === uid ? storedData : {};
   const path = url.split("?")[0],
     [, page, sub] = path.split("/");
   const guest =
@@ -211,7 +244,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [uid, revision, session === undefined, authOnly]);
+  }, [uid, globalRevision, session === undefined, authOnly]);
   effect(() => {
     if (!uid) return;
     let ch = db.channel("alerts" + uid);
@@ -231,14 +264,15 @@ function App() {
       db.removeChannel(ch);
     };
   }, [uid]);
-  async function run(fn: () => Promise<any>) {
+  async function run(fn: () => Promise<any>, reloadGlobals = true) {
     if (actionLock.current) return;
     actionLock.current = true;
     setBusy(true);
     tell("");
     try {
       await fn();
-      refresh();
+      if (reloadGlobals) refresh();
+      else rev((x) => x + 1);
     } catch (e) {
       report(e);
     } finally {
@@ -317,7 +351,10 @@ function App() {
       <Auth />
     ) : !ready ? (
       fault ? (
-        <button onClick={refresh}>Tentar novamente</button>
+        <ReadFailure
+          title="Não foi possível carregar o Jogador"
+          retry={refresh}
+        />
       ) : (
         <Loading />
       )
@@ -573,7 +610,15 @@ function App() {
               </>
             )}
           </nav>
-          <main key={url}>{content}</main>
+          <main key={url}>
+            {ready && fault && (
+              <ReadFailure
+                title="Não foi possível atualizar os dados. Exibindo a última versão."
+                retry={refresh}
+              />
+            )}{" "}
+            {content}
+          </main>
           <aside>
             {me ? (
               <section>
@@ -650,6 +695,23 @@ function App() {
 function Loading() {
   return <p role="status">Carregando…</p>;
 }
+function ReadFailure({
+  title = "Não foi possível carregar os dados",
+  retry,
+}: {
+  title?: string;
+  retry: () => void;
+}) {
+  return (
+    <div className="readFailure" role="alert">
+      <b>{title}</b>
+      <small>Confira sua conexão e tente novamente.</small>
+      <button type="button" className="btn" onClick={retry}>
+        Tentar novamente
+      </button>
+    </div>
+  );
+}
 function Empty({ title, children }: any) {
   return (
     <section className="empty">
@@ -668,6 +730,8 @@ function Avatar({ p }: any) {
       className="avatar"
       src={pic(path)}
       alt={p.name}
+      loading="lazy"
+      decoding="async"
       onError={() => setFailed(path)}
     />
   ) : (
@@ -813,7 +877,7 @@ function LocationFields({ p }: any) {
   );
 }
 function Onboarding() {
-  const { uid, run, me = {}, refresh } = ctx();
+  const { uid, run, me = {} } = ctx();
   const output = React.useRef<Crop>(async () => undefined);
   const [feeMode, setFeeMode] = state(
     me.fee_cents == null ? "negotiable" : me.fee_cents === 0 ? "free" : "paid",
@@ -842,6 +906,7 @@ function Onboarding() {
           let f = form(e),
             sec = new FormData(e.currentTarget).getAll("secondary");
           run(async () => {
+            const { profile } = await import("./profileValidation");
             const result = profile.safeParse(f);
             if (!result.success) throw Error(result.error.issues[0].message);
             const fee =
@@ -869,7 +934,6 @@ function Onboarding() {
                 fee_cents: fee,
               }),
             );
-            refresh();
             go("/atleta/" + f.username);
           });
         }}
@@ -1167,12 +1231,14 @@ function Explore({ clubs = false }) {
 }
 function toggle(table: string, col: string, id: string, c: Row, on: boolean) {
   if (c.requireUser())
-    c.run(() =>
-      read(
-        on
-          ? db.from(table).delete().eq("actor", c.uid).eq(col, id)
-          : db.from(table).insert({ actor: c.uid, [col]: id }),
-      ),
+    c.run(
+      () =>
+        read(
+          on
+            ? db.from(table).delete().eq("actor", c.uid).eq(col, id)
+            : db.from(table).insert({ actor: c.uid, [col]: id }),
+        ),
+      !["post_likes", "team_follows"].includes(table),
     );
 }
 function FollowButton({ p }: any) {
@@ -1231,12 +1297,20 @@ const filters: Record<string, string> = {
 function PostForm() {
   const c = ctx(),
     id = c.sub;
-  const existing = useRows(id || "new", async () =>
+  const resource = useRows(id || "new", async () =>
     id
       ? (await read(db.from("posts").select("*").eq("id", id).maybeSingle())) ||
         {}
       : {},
   );
+  const existing = resource.value;
+  if (id && resource.error)
+    return (
+      <ReadFailure
+        title="Não foi possível carregar a publicação"
+        retry={resource.retry}
+      />
+    );
   if (id && existing === null) return <Loading />;
   if (
     id &&
@@ -1385,7 +1459,7 @@ function PostEditor({ previous }: { previous?: Row }) {
               );
             c.tell(previous ? "Publicação atualizada" : "Publicado!");
             go(previous ? "/post/" + previous.id : "/");
-          });
+          }, false);
         }}
       >
         <label>
@@ -1657,52 +1731,66 @@ function PostMedia({ p }: { p: Row }) {
 }
 function SendPost({ post }: { post: Row }) {
   const c = ctx(),
-    [query, setQuery] = state("");
-  const recipients = c.athletes
-    .filter(
-      (x: Row) =>
-        x.id !== c.uid &&
-        (x.name + " " + x.username).toLowerCase().includes(query.toLowerCase()),
-    )
-    .slice(0, 20);
+    [query, setQuery] = state(""),
+    [expanded, setExpanded] = state(false);
+  const recipients = !expanded
+    ? []
+    : c.athletes
+        .filter(
+          (x: Row) =>
+            x.id !== c.uid &&
+            normalize(x.name + " " + x.username).includes(
+              normalize(query.replace(/^@/, "")),
+            ),
+        )
+        .slice(0, 20);
   return (
-    <details>
+    <details onToggle={(e) => setExpanded(e.currentTarget.open)}>
       <summary>Enviar a alguém</summary>
-      <input
-        placeholder="Buscar atleta"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      {recipients.map((x: Row) => (
-        <div className="spread line" key={x.id}>
-          <Person p={x} />
-          <button
-            className="btn"
-            disabled={c.busy}
-            onClick={() =>
-              c.run(async () => {
-                const room = await rpc("dm", { player: x.id });
-                await read(
-                  db
-                    .from("messages")
-                    .insert({ actor: c.uid, room, body: "/post/" + post.id }),
-                );
-                c.tell("Publicação enviada para " + x.name);
-              })
-            }
-          >
-            Enviar
-          </button>
-        </div>
-      ))}
+      {expanded && (
+        <>
+          <input
+            placeholder="Buscar atleta"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {recipients.map((x: Row) => (
+            <div className="spread line" key={x.id}>
+              <Person p={x} />
+              <button
+                className="btn"
+                disabled={c.busy}
+                onClick={() =>
+                  c.run(async () => {
+                    const room = await rpc("dm", { player: x.id });
+                    await read(
+                      db
+                        .from("messages")
+                        .insert({
+                          actor: c.uid,
+                          room,
+                          body: "/post/" + post.id,
+                        }),
+                    );
+                    c.tell("Publicação enviada para " + x.name);
+                  })
+                }
+              >
+                Enviar
+              </button>
+            </div>
+          ))}
+          {!recipients.length && <small>Nenhum atleta encontrado.</small>}
+        </>
+      )}
     </details>
   );
 }
-function MediaFeed({ post: p }: any) {
+function MediaFeed({ post: p, pending = false }: any) {
   const c = ctx(),
     [open, set] = state(c.page === "post"),
-    likes = p.post_likes,
-    comments = p.post_comments,
+    likes = p.post_likes || [],
+    comments = p.post_comments || [],
     saved = c.saves?.some((x: Row) => x.post === p.id),
     liked = likes.some((x: Row) => x.actor === c.uid),
     game = find(c.matches, p.game),
@@ -1735,7 +1823,7 @@ function MediaFeed({ post: p }: any) {
                     .single(),
                 );
                 if (c.page === "post") go("/");
-              })
+              }, false)
             }
           >
             Excluir
@@ -1745,6 +1833,8 @@ function MediaFeed({ post: p }: any) {
       <div className="row tools">
         <button
           aria-label="Curtir"
+          aria-pressed={liked}
+          disabled={pending || c.busy}
           onClick={() => toggle("post_likes", "post", p.id, c, liked)}
         >
           <Heart fill={liked ? "#eb543a" : "none"} />
@@ -1773,6 +1863,8 @@ function MediaFeed({ post: p }: any) {
         </button>
         <button
           aria-label="Salvar"
+          aria-pressed={!!saved}
+          disabled={pending || c.busy}
           onClick={() => toggle("saves", "post", p.id, c, saved)}
         >
           <Bookmark fill={saved ? "currentColor" : "none"} />
@@ -1794,7 +1886,7 @@ function MediaFeed({ post: p }: any) {
       {open && (
         <>
           <div>
-            {comments
+            {[...comments]
               .sort((a: Row, b: Row) => a.created.localeCompare(b.created))
               .map((x: Row) => (
                 <p key={x.id}>
@@ -1816,7 +1908,7 @@ function MediaFeed({ post: p }: any) {
                       .insert({ actor: c.uid, post: p.id, body }),
                   );
                   el.reset();
-                });
+                }, false);
             }}
           >
             <input
@@ -1825,7 +1917,7 @@ function MediaFeed({ post: p }: any) {
               required
               placeholder="Comente o lance"
             />
-            <button aria-label="Enviar">
+            <button aria-label="Enviar" disabled={pending || c.busy}>
               <Send />
             </button>
           </form>
@@ -1840,8 +1932,15 @@ function Feed() {
     [limit, more] = state(10),
     saved = c.page === "salvos",
     one = c.page === "post";
-  const list = useRows(
-    [c.revision, following, limit, c.uid].join(),
+  const scope = [c.page, c.sub, following, c.uid].join();
+  const followKeys =
+    (saved
+      ? c.saves?.map((x: Row) => x.post)
+      : following
+        ? c.follows?.map((x: Row) => x.target)
+        : []) || [];
+  const resource = useRows(
+    [scope, c.revision, limit, [...followKeys].sort().join(",")].join(":"),
     async () => {
       let q = db
         .from("posts")
@@ -1875,7 +1974,9 @@ function Feed() {
       }
       return read(q);
     },
+    scope,
   );
+  const list = resource.value;
   return (
     <>
       {!c.me && !one && <Hero />}
@@ -1928,10 +2029,17 @@ function Feed() {
           )}
         </>
       )}
-      {!list ? (
+      {resource.error ? (
+        <ReadFailure
+          title="Não foi possível carregar as publicações"
+          retry={resource.retry}
+        />
+      ) : !list ? (
         <Loading />
       ) : list.length ? (
-        list.map((p: Row) => <MediaFeed key={p.id} post={p} />)
+        list.map((p: Row) => (
+          <MediaFeed key={p.id} post={p} pending={resource.loading} />
+        ))
       ) : (
         <Empty
           title={
@@ -1971,7 +2079,11 @@ function Feed() {
         </Empty>
       )}
       {list?.length === limit && (
-        <button className="btn" onClick={() => more(limit + 10)}>
+        <button
+          className="btn"
+          disabled={resource.loading}
+          onClick={() => more(limit + 10)}
+        >
           Carregar mais
         </button>
       )}
@@ -2097,39 +2209,17 @@ function PitchMap({ p }: any) {
     </div>
   );
 }
-function MarketChart({ rows }: any) {
-  let total = 1000;
-  const points = [
-    { label: "Início", valor: 1000 },
-    ...rows.map((x: Row) => ({
-      label: date(x.created),
-      valor: (total += x.delta),
-    })),
-  ];
-  return (
-    <div>
-      <small>Valor de mercado</small>
-      <h2>{money(total)}</h2>
-      <ResponsiveContainer width="100%" height={120}>
-        <LineChart data={points}>
-          <XAxis hide dataKey="label" />
-          <YAxis hide domain={["auto", "auto"]} />
-          <Tooltip />
-          <Line dataKey="valor" stroke="#238353" strokeWidth={3} />
-        </LineChart>
-      </ResponsiveContainer>
-      <small>J$ virtuais · sem valor financeiro</small>
-    </div>
-  );
-}
 function Player() {
   const c = ctx(),
     p = c.athletes.find((x: Row) => x.username === c.sub),
     [tab, set] = state("Ficha");
-  const d = useRows("" + c.revision, async () =>
-    !p
-      ? []
-      : Promise.all([
+  const scope = [p?.id, tab].join(":");
+  const resource = useRows(
+    scope + ":" + c.revision,
+    async () => {
+      if (!p) return [];
+      if (tab === "Ficha")
+        return Promise.all([
           read(
             db
               .from("market_value_history")
@@ -2139,31 +2229,37 @@ function Player() {
           ),
           read(
             db
-              .from("posts")
-              .select("*")
-              .eq("actor", p.id)
-              .is("publisher", null)
-              .order("created", { ascending: false }),
-          ),
-          read(
-            db
-              .from("follows")
-              .select("*")
-              .or("actor.eq." + p.id + ",target.eq." + p.id),
-          ),
-          read(
-            db
               .from("match_stats")
               .select("*")
               .eq("player", p.id)
               .eq("present", true),
           ),
-        ]),
+        ]);
+      if (tab === "Mídia")
+        return read(
+          db
+            .from("posts")
+            .select("*")
+            .eq("actor", p.id)
+            .is("publisher", null)
+            .order("created", { ascending: false }),
+        );
+      return read(
+        db
+          .from("follows")
+          .select("*")
+          .eq(tab === "Seguidores" ? "target" : "actor", p.id),
+      );
+    },
+    scope,
   );
   if (!p) return <Empty title="Atleta não encontrado" />;
-  if (!d) return <Loading />;
-  if (!d.length) return <button onClick={c.refresh}>Tentar novamente</button>;
-  const [history, posts, links, stats] = d;
+  const [history = [], stats = []] =
+    tab === "Ficha" ? resource.value || [] : [];
+  const posts = tab === "Mídia" ? resource.value || [] : [];
+  const links = ["Seguidores", "Seguindo"].includes(tab)
+    ? resource.value || []
+    : [];
   return (
     <>
       <PlayerTransfermarktHeader p={p} />
@@ -2178,14 +2274,44 @@ function Player() {
           </button>
         ))}
       </div>
-      {tab === "Ficha" ? (
+      {resource.error ? (
+        <ReadFailure
+          title="Não foi possível carregar esta seção do perfil"
+          retry={resource.retry}
+        />
+      ) : resource.value === null ? (
+        <Loading />
+      ) : tab === "Ficha" ? (
         <>
           <section>
             <h2>{p.sport}</h2>
             <Contract p={p} />
             <div className="grid">
               <PitchMap p={p} />
-              <MarketChart rows={history} />
+              <div className="marketChartSlot">
+                {history.length ? (
+                  <ChunkBoundary>
+                    <Suspense
+                      fallback={
+                        <div>
+                          <small>Valor de mercado</small>
+                          <h2>{money(p.worth)}</h2>
+                          <Loading />
+                        </div>
+                      }
+                    >
+                      <MarketChart rows={history} worth={p.worth} />
+                    </Suspense>
+                  </ChunkBoundary>
+                ) : (
+                  <div>
+                    <small>Valor de mercado</small>
+                    <h2>{money(p.worth)}</h2>
+                    <p>O gráfico aparece quando o atleta registra partidas.</p>
+                    <small>J$ virtuais · sem valor financeiro</small>
+                  </div>
+                )}
+              </div>
             </div>
             <details>
               <summary>Como funciona o J$?</summary>Início em 1.000. Presença
@@ -2737,20 +2863,29 @@ function Notices() {
   );
 }
 function PrivateImage({ path }: any) {
-  const url = useRows(path, async () => {
-    const blob = await read(db.storage.from("chat").download(path));
-    return URL.createObjectURL(blob);
-  });
-  effect(
-    () => () => {
-      if (typeof url === "string") URL.revokeObjectURL(url);
-    },
-    [url],
+  const resource = useRows(path, () =>
+    read(db.storage.from("chat").download(path)),
   );
-  return typeof url === "string" ? (
+  const [url, setUrl] = state("");
+  effect(() => {
+    if (!(resource.value instanceof Blob)) {
+      setUrl("");
+      return;
+    }
+    const next = URL.createObjectURL(resource.value);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [resource.value]);
+  if (resource.error)
+    return (
+      <button type="button" onClick={resource.retry}>
+        Recarregar anexo
+      </button>
+    );
+  return url ? (
     <img alt="Anexo da conversa" src={url} />
   ) : (
-    <small>Anexo</small>
+    <small>Carregando anexo…</small>
   );
 }
 function Inbox() {
@@ -2759,25 +2894,29 @@ function Inbox() {
     room = find(c.conversations, id),
     [rev, update] = state(0),
     [count, set] = state(60);
-  const data = useRows([id, rev, count].join(), async () =>
-    Promise.all([
-      read(
-        id
-          ? db
-              .from("messages")
-              .select("*")
-              .eq("room", id)
-              .order("created", { ascending: false })
-              .limit(count)
-          : db
-              .from("messages")
-              .select("*")
-              .order("created", { ascending: false })
-              .limit(250),
-      ),
-      read(db.from("receipts").select("*")),
-    ]),
+  const resource = useRows(
+    [id, rev, count].join(),
+    async () =>
+      Promise.all([
+        read(
+          id
+            ? db
+                .from("messages")
+                .select("*")
+                .eq("room", id)
+                .order("created", { ascending: false })
+                .limit(count)
+            : db
+                .from("messages")
+                .select("*")
+                .order("created", { ascending: false })
+                .limit(250),
+        ),
+        read(db.from("receipts").select("*")),
+      ]),
+    "inbox:" + (id || ""),
   );
+  const data = resource.value;
   effect(() => {
     let ch = db.channel("inbox" + c.uid);
     for (const table of ["messages", "receipts"])
@@ -2810,7 +2949,20 @@ function Inbox() {
       : r.game
         ? c.versus(find(c.team_challenges, find(c.matches, r.game)?.challenge))
         : c.player(r.a === c.uid ? r.b : r.a)?.name;
+  if (resource.error)
+    return (
+      <ReadFailure
+        title="Não foi possível carregar as mensagens"
+        retry={resource.retry}
+      />
+    );
   if (!data) return <Loading />;
+  if (id && !room)
+    return (
+      <Empty title="Conversa não encontrada">
+        <a href="/mensagens">Ver minhas conversas</a>
+      </Empty>
+    );
   if (!room) {
     const last = (r: Row) => messages.find((x: Row) => x.room === r.id);
     return (
@@ -2933,7 +3085,9 @@ function Inbox() {
 }
 createRoot(document.getElementById("root")!).render(<App />);
 if ("serviceWorker" in navigator && import.meta.env.PROD)
-  navigator.serviceWorker.register("/sw.js");
+  navigator.serviceWorker.register("/sw.js").catch(() => {
+    /* The web app still works without offline caching. */
+  });
 
 const criteria = [
   "Técnica",
@@ -3408,15 +3562,19 @@ function Offers() {
 }
 function TeamGallery({ id }: { id: string }) {
   const c = ctx();
-  const posts = useRows(id + ":" + c.revision, () =>
-    read(
-      db
-        .from("posts")
-        .select("*")
-        .eq("publisher", id)
-        .order("created", { ascending: false }),
-    ),
+  const resource = useRows(
+    id + ":" + c.revision,
+    () =>
+      read(
+        db
+          .from("posts")
+          .select("*")
+          .eq("publisher", id)
+          .order("created", { ascending: false }),
+      ),
+    "gallery:" + id,
   );
+  const posts = resource.value;
   return (
     <section>
       <div className="spread">
@@ -3433,7 +3591,12 @@ function TeamGallery({ id }: { id: string }) {
           </button>
         )}
       </div>
-      {!posts ? (
+      {resource.error ? (
+        <ReadFailure
+          title="Não foi possível carregar as publicações do time"
+          retry={resource.retry}
+        />
+      ) : !posts ? (
         <Loading />
       ) : posts.length ? (
         <div className="gallery">
@@ -3452,15 +3615,30 @@ function TeamGallery({ id }: { id: string }) {
 
 function TeamFollow({ id }: { id: string }) {
   const c = ctx();
-  const follows = useRows(id + ":" + c.revision, () =>
-    read(db.from("team_follows").select("actor").eq("team", id)),
+  const resource = useRows(
+    id + ":" + c.revision,
+    () => read(db.from("team_follows").select("actor").eq("team", id)),
+    "follows:" + id,
   );
+  const follows = resource.value;
+  if (resource.error)
+    return (
+      <ReadFailure
+        title="Não foi possível carregar seguidores"
+        retry={resource.retry}
+      />
+    );
   const on = follows?.some((x: Row) => x.actor === c.uid);
   return (
     <div className="spread line">
-      <b>{follows?.length || 0} seguidores</b>
+      <b>
+        {follows === null
+          ? "Carregando seguidores…"
+          : follows.length + " seguidores"}
+      </b>
       <button
         className={"btn " + (on ? "" : "green")}
+        disabled={resource.loading || c.busy}
         onClick={() => toggle("team_follows", "team", id, c, !!on)}
       >
         {on ? "Seguindo" : "+ Seguir time"}
