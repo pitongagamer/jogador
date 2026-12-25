@@ -1514,3 +1514,351 @@ audio {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Navegação de mídia e vídeos verticais */
+.feedTabs .clipsButton {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.slideCount {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  color: white;
+  background: #111a;
+  border-radius: 20px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.slideDots {
+  display: flex;
+}
+.slideDots button {
+  width: 18px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+}
+.slideDots button:after {
+  content: "";
+  background: #cad4ce;
+  width: 6px;
+  height: 6px;
+  border-radius: 8px;
+}
+.slideDots [aria-current="true"]:after {
+  background: #23733c;
+  width: 10px;
+}
+.post,
+.mediaCanvas {
+  position: relative;
+}
+.mediaCanvas,
+.clipVideo {
+  touch-action: manipulation;
+}
+.likeBurst {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  width: 86px;
+  height: 86px;
+  z-index: 2;
+  color: white;
+  filter: drop-shadow(0 3px 12px #0006);
+  pointer-events: none;
+  animation: liked 0.65s both;
+}
+@keyframes liked {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(0.45);
+    opacity: 0;
+  }
+  30%,
+  64% {
+    transform: translate(-50%, -50%) scale(1) rotate(-9deg);
+    opacity: 1;
+  }
+}
+html:has(.clips[open]) {
+  overflow: hidden;
+}
+.clips {
+  background: #050806;
+  color: white;
+  border: none;
+  padding: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  overscroll-behavior: contain;
+  overflow: hidden;
+}
+.clips::backdrop {
+  background: #050806;
+}
+.clipFrame {
+  margin: auto;
+  position: relative;
+  height: 100%;
+  width: min(100%, max(420px, 58dvh));
+  background: #101412;
+  display: grid;
+  place-items: center;
+}
+.clipPost,
+.clipVideo,
+.clipTap,
+.clipVideo video,
+.clipVideo:after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  background: none;
+  border-radius: 0;
+  padding: 0;
+  max-height: none;
+}
+.clipVideo {
+  touch-action: pinch-zoom;
+}
+.clipVideo video {
+  object-fit: contain;
+}
+.clipVideo:after {
+  content: "";
+  pointer-events: none;
+  background: linear-gradient(
+    #0009,
+    transparent 20%,
+    transparent 53%,
+    #000d 98%
+  );
+}
+.clipVideo:before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  height: 3px;
+  background: var(--lime);
+  z-index: 1;
+  width: var(--played, 0);
+}
+.clipVideo .mediaOverlay {
+  bottom: 32%;
+}
+.clipTap,
+.clipRetry {
+  z-index: 1;
+  display: grid;
+  place-items: center;
+}
+.clipRetry,
+.clipEmpty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+.clipTop,
+.clipNav,
+.clipPost .tools,
+.clipAuthor,
+.clipCaption {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  text-shadow: 0 1px 5px #000;
+}
+.clipTop {
+  top: max(12px, env(safe-area-inset-top));
+  left: 10px;
+  right: 10px;
+  justify-content: space-between;
+  font-size: 17px;
+}
+.clipTop button,
+.clipNav button,
+.clipPost .tools button {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 50%;
+  filter: drop-shadow(0 1px 4px #0007);
+}
+.clipTop button,
+.clipNav button {
+  background: #151b1b88;
+}
+.clipPost .tools,
+.clipNav {
+  right: 8px;
+  flex-direction: column;
+  gap: 12px;
+  bottom: 8%;
+}
+.clipPost .tools button {
+  gap: 0;
+  font-size: 13px;
+}
+.clipPost .tools svg {
+  width: 28px;
+  height: 28px;
+}
+.tools button[aria-label="Curtir"][aria-pressed="true"] {
+  color: #ff505d;
+}
+.clipPost .tools button[aria-label="Salvar"][aria-pressed="true"] {
+  color: var(--lime);
+}
+.clipNav {
+  bottom: auto;
+  top: 15%;
+  gap: 4px;
+}
+.clipAuthor,
+.clipCaption {
+  left: 16px;
+  right: 66px;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.clipAuthor {
+  bottom: 17%;
+  pointer-events: none;
+}
+.clipAuthor a {
+  pointer-events: auto;
+  width: fit-content;
+}
+.clipAuthor small {
+  color: #eee;
+}
+.clipAuthor > small {
+  display: none;
+}
+.clipCaption {
+  bottom: max(18px, env(safe-area-inset-bottom));
+  max-height: 13%;
+  overflow: auto;
+}
+.clipCaption p {
+  margin: 0 0 5px;
+  color: white;
+}
+.clipCaption a {
+  color: var(--lime);
+  font-size: 13px;
+}
+.clipPanel {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  background: white;
+  color: var(--ink);
+  border-radius: 22px 22px 0 0;
+  padding: 20px;
+  max-height: 65%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.clipPanel form {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  padding-top: 10px;
+}
+@media (min-width: 720px) {
+  .clipNav {
+    right: -62px;
+    top: 44%;
+  }
+}
+@media (max-height: 570px) {
+  .clipNav {
+    display: none;
+  }
+  .clipPost .tools {
+    gap: 0;
+  }
+  .clipAuthor {
+    bottom: 22%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .likeBurst {
+    display: none;
+  }
+}
+section.opportunityCard {
+  display: flex;
+  flex-direction: row;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  gap: 10px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  scrollbar-width: thin;
+}
+.opportunityCard > div,
+.opportunityLink > svg {
+  display: none;
+}
+.opportunityCard .opportunityLink {
+  flex: none;
+  grid-template-columns: 32px auto auto;
+  gap: 7px;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: white;
+  scroll-snap-align: start;
+  font-size: 13px;
+}
+.opportunityLink .tile {
+  width: 32px;
+}
+.opportunityLink small {
+  font-size: 12px;
+}
+.feedTabs + .opportunityCard + .composer {
+  padding: 9px 12px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.composer span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.composer svg {
+  flex-shrink: 0;
+}
+.clipCaption {
+  height: 13%;
+  bottom: max(20px, env(safe-area-inset-bottom));
+}
+.clipCaption p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.clipAuthor {
+  bottom: calc(13% + max(30px, env(safe-area-inset-bottom)));
+}

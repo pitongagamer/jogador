@@ -40,6 +40,12 @@ import {
   Camera,
   Settings,
   Flag,
+  Clapperboard,
+  VolumeX,
+  Volume2,
+  ChevronUp,
+  ChevronDown,
+  Play,
   Menu,
   X,
 } from "lucide-react";
@@ -327,6 +333,7 @@ function App() {
     report,
     busy,
     tell,
+    msg,
     revision,
     requireUser,
     teamProfile,
@@ -1260,7 +1267,11 @@ function Media({ p, mini = false }: any) {
     let el = ref.current;
     const obs = new IntersectionObserver(
       ([x]) => {
-        if (x.isIntersecting && x.intersectionRatio >= 0.55)
+        if (
+          !document.querySelector(".clips[open]") &&
+          x.isIntersecting &&
+          x.intersectionRatio >= 0.55
+        )
           el.play().catch(() => {});
         else el.pause();
       },
@@ -1683,13 +1694,35 @@ function PostEditor({ previous }: { previous?: Row }) {
     </section>
   );
 }
-function PostMedia({ p }: { p: Row }) {
+function PostMedia({ p, like }: { p: Row; like: () => void }) {
+  const start = React.useRef([0, 0]);
   const [index, setIndex] = state(0);
   const items = [{ media: p.media, video: p.video }, ...(p.slides || [])];
   const item = items[Math.min(index, items.length - 1)];
   return (
     <>
-      <div className={"mediaCanvas format-" + (p.design?.ratio || "original")}>
+      <div
+        className={"mediaCanvas format-" + (p.design?.ratio || "original")}
+        onDoubleClick={like}
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          start.current = [t.clientX, t.clientY];
+        }}
+        onTouchEnd={(e) => {
+          const t = e.changedTouches[0],
+            dx = start.current[0] - t.clientX,
+            dy = start.current[1] - t.clientY;
+          if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5)
+            setIndex((i) =>
+              Math.max(0, Math.min(items.length - 1, i + Math.sign(dx))),
+            );
+        }}
+      >
+        {items.length > 1 && (
+          <b className="slideCount">
+            {index + 1}/{items.length}
+          </b>
+        )}
         <div style={{ filter: filters[p.design?.filter] || "none" }}>
           <Media p={{ ...p, ...item }} />
         </div>
@@ -1702,9 +1735,19 @@ function PostMedia({ p }: { p: Row }) {
           <button disabled={!index} onClick={() => setIndex((i) => i - 1)}>
             ← Anterior
           </button>
-          <small>
-            {index + 1} / {items.length}
-          </small>
+          <div
+            className="slideDots"
+            aria-label={`Mídia ${index + 1} de ${items.length}`}
+          >
+            {items.map((_: unknown, i: number) => (
+              <button
+                key={i}
+                aria-label={"Ver mídia " + (i + 1)}
+                aria-current={index === i}
+                onClick={() => setIndex(i)}
+              />
+            ))}
+          </div>
           <button
             disabled={index >= items.length - 1}
             onClick={() => setIndex((i) => i + 1)}
@@ -1784,7 +1827,213 @@ function SendPost({ post }: { post: Row }) {
     </details>
   );
 }
-function MediaFeed({ post: p, pending = false }: any) {
+function Clips({ close }: { close: () => void }) {
+  const c = ctx(),
+    dialog = React.useRef<HTMLDialogElement>(null);
+  const [limit, more] = state(10),
+    [index, select] = state(0),
+    [muted, mute] = state(true);
+  const result = useRows(
+    [limit, c.revision].join(":"),
+    () =>
+      read(
+        db
+          .from("posts")
+          .select("*,post_likes(actor),post_comments(*)")
+          .eq("video", true)
+          .order("created", { ascending: false })
+          .order("id")
+          .limit(limit),
+      ),
+    "clips",
+  );
+  const rows: Row[] = result.value || [],
+    current = Math.min(index, Math.max(0, rows.length - 1));
+  const post = rows[current];
+  effect(() => {
+    const el = dialog.current!;
+    document
+      .querySelectorAll<HTMLMediaElement>("video,audio")
+      .forEach((m) => m.pause());
+    el.showModal();
+    return () => el.close();
+  }, []);
+  effect(() => {
+    if (current >= limit - 3 && rows.length === limit && !result.loading)
+      more(limit + 10);
+  }, [current, limit, rows.length, result.loading]);
+  function move(delta: number) {
+    select(
+      Math.min(Math.max(0, rows.length - 1), Math.max(0, current + delta)),
+    );
+  }
+  effect(() => {
+    function arrow(e: KeyboardEvent) {
+      if (dialog.current?.querySelector(".clipPanel")) return;
+      if (["ArrowDown", "ArrowUp"].includes(e.key)) {
+        e.preventDefault();
+        move(e.key === "ArrowDown" ? 1 : -1);
+      }
+    }
+    window.addEventListener("keydown", arrow);
+    return () => window.removeEventListener("keydown", arrow);
+  }, [current, rows.length]);
+  const wheel = React.useRef(0);
+  return (
+    <dialog
+      ref={dialog}
+      aria-label="Vídeos de lances"
+      className="clips"
+      onCancel={close}
+      onWheel={(e) => {
+        if (
+          (e.target as HTMLElement).closest(".clipPanel,.clipCaption") ||
+          Math.abs(e.deltaY) < 15
+        )
+          return;
+        if (Date.now() - wheel.current > 500) {
+          move(Math.sign(e.deltaY));
+          wheel.current = Date.now();
+        }
+      }}
+    >
+      <div className="clipFrame">
+        <div className="clipTop">
+          <button aria-label="Fechar vídeos" onClick={close}>
+            <X />
+          </button>
+          <strong>Lances</strong>
+          {post && (
+            <button
+              aria-label={muted ? "Ativar som" : "Silenciar"}
+              onClick={() => mute(!muted)}
+            >
+              {muted ? <VolumeX /> : <Volume2 />}
+            </button>
+          )}
+        </div>
+        {result.error ? (
+          <ReadFailure title="Erro ao buscar vídeos" retry={result.retry} />
+        ) : post ? (
+          <MediaFeed
+            key={post.id}
+            post={post}
+            pending={result.loading}
+            clip={{ muted, move }}
+          />
+        ) : result.loading ? (
+          <Loading />
+        ) : (
+          <div className="clipEmpty">
+            <Clapperboard size={44} />
+            <h2>Ainda não há vídeos</h2>
+            <a href="/postar" className="btn green">
+              Publicar lance
+            </a>
+          </div>
+        )}
+        {post && (
+          <div className="clipNav">
+            <button
+              aria-label="Vídeo anterior"
+              disabled={!current}
+              onClick={() => move(-1)}
+            >
+              <ChevronUp />
+            </button>
+            <button
+              aria-label="Próximo vídeo"
+              disabled={current === rows.length - 1}
+              onClick={() => move(1)}
+            >
+              <ChevronDown />
+            </button>
+          </div>
+        )}
+        {c.msg && (
+          <div className="toast" role="status">
+            {c.msg}
+          </div>
+        )}
+      </div>
+    </dialog>
+  );
+}
+
+function ClipVideo({ p, clip, like, blocked }: any) {
+  const ref = React.useRef<HTMLVideoElement>(null),
+    start = React.useRef(0);
+  const [paused, pause] = state(false),
+    [failed, fail] = state(false);
+  effect(() => {
+    const video = ref.current!;
+    if (!blocked && !paused && !document.hidden)
+      video.play().catch((e) => {
+        if (e.name !== "AbortError") pause(true);
+      });
+    else video.pause();
+    function hide() {
+      if (document.hidden) pause(true);
+    }
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      video.pause();
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [paused, blocked]);
+  return (
+    <div
+      className="clipVideo"
+      onTouchStart={(e) => (start.current = e.touches[0].clientY)}
+      onTouchEnd={(e) => {
+        const dy = start.current - e.changedTouches[0].clientY;
+        if (Math.abs(dy) > 50) clip.move(Math.sign(dy));
+      }}
+      onDoubleClick={like}
+    >
+      <video
+        ref={ref}
+        playsInline
+        loop
+        muted={clip.muted}
+        src={pic(p.media)}
+        style={{ filter: filters[p.design?.filter] }}
+        onError={() => fail(true)}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget;
+          v.parentElement?.style.setProperty(
+            "--played",
+            ((100 * v.currentTime) / v.duration || 0) + "%",
+          );
+        }}
+      />
+      {p.design?.text && <span className="mediaOverlay">{p.design.text}</span>}
+      {failed ? (
+        <button
+          className="clipRetry"
+          onClick={() => {
+            fail(false);
+            ref.current?.load();
+            pause(true);
+          }}
+        >
+          Falha no vídeo · Tentar de novo
+        </button>
+      ) : (
+        <button
+          className="clipTap"
+          aria-label={paused ? "Reproduzir" : "Pausar"}
+          onClick={() => pause((x) => !x)}
+        >
+          {paused && <Play size={52} fill="white" />}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function MediaFeed({ post: p, pending = false, clip }: any) {
+  const [burst, animate] = state(0);
   const c = ctx(),
     [open, set] = state(c.page === "post"),
     likes = p.post_likes || [],
@@ -1793,16 +2042,30 @@ function MediaFeed({ post: p, pending = false }: any) {
     liked = likes.some((x: Row) => x.actor === c.uid),
     game = find(c.matches, p.game),
     h = find(c.team_challenges, game?.challenge);
+  function like() {
+    if (pending || c.busy) return;
+    animate((x) => x + 1);
+    if (!liked) toggle("post_likes", "post", p.id, c, false);
+  }
   return (
-    <section className="post">
-      <div className="spread">
+    <section className={clip ? "clipPost" : "post"}>
+      {clip ? <ClipVideo p={p} clip={clip} like={like} blocked={open} /> : null}
+      {!!burst && (
+        <Heart
+          key={burst}
+          className="likeBurst"
+          fill="currentColor"
+          onAnimationEnd={() => animate(0)}
+        />
+      )}
+      <div className={clip ? "clipAuthor" : "spread"}>
         <Person p={p.publisher ? c.team(p.publisher) : c.player(p.actor)} />
         <small>
           {date(p.created)} {p.edited_at ? "· Editado" : ""}
         </small>
       </div>
-      <PostMedia p={p} />
-      {(p.publisher ? c.cap(p.publisher) : p.actor === c.uid) && (
+      {!clip && <PostMedia p={p} like={like} />}
+      {!clip && (p.publisher ? c.cap(p.publisher) : p.actor === c.uid) && (
         <div className="row">
           <a className="btn" href={"/postar/" + p.id}>
             Editar
@@ -1868,21 +2131,43 @@ function MediaFeed({ post: p, pending = false }: any) {
           <Bookmark fill={saved ? "currentColor" : "none"} />
         </button>
       </div>
-      {c.me && <SendPost post={p} />}
-      <p>{p.caption}</p>
-      <small>
-        {p.sport && p.pos && (
-          <>
-            {p.sport} · {p.pos}{" "}
-          </>
-        )}
-        {p.team && (
-          <a href={"/times/" + c.team(p.team)?.slug}>{c.team(p.team)?.name}</a>
-        )}{" "}
-        {h && <a href="/desafios">{c.versus(h)}</a>}
-      </small>
+      {!clip && c.me && <SendPost post={p} />}
+      {clip ? (
+        <div className="clipCaption">
+          <p>{p.caption}</p>
+          <a href={"/post/" + p.id}>Ver publicação ↗</a>
+        </div>
+      ) : (
+        <p>{p.caption}</p>
+      )}
+      {!clip && (
+        <small>
+          {p.sport && p.pos && (
+            <>
+              {p.sport} · {p.pos}{" "}
+            </>
+          )}
+          {p.team && (
+            <a href={"/times/" + c.team(p.team)?.slug}>
+              {c.team(p.team)?.name}
+            </a>
+          )}{" "}
+          {h && <a href="/desafios">{c.versus(h)}</a>}
+        </small>
+      )}
       {open && (
-        <>
+        <div className={clip ? "clipPanel" : undefined}>
+          {clip && (
+            <div className="spread">
+              <b>Comentários</b>
+              <button
+                aria-label="Fechar comentários"
+                onClick={() => set(false)}
+              >
+                <X />
+              </button>
+            </div>
+          )}
           <div>
             {[...comments]
               .sort((a: Row, b: Row) => a.created.localeCompare(b.created))
@@ -1919,7 +2204,7 @@ function MediaFeed({ post: p, pending = false }: any) {
               <Send />
             </button>
           </form>
-        </>
+        </div>
       )}
     </section>
   );
@@ -2008,6 +2293,7 @@ function HomeOpportunities() {
   );
 }
 function Feed() {
+  const [clips, showClips] = state(false);
   const c = ctx(),
     [following, set] = state(false),
     [limit, more] = state(10),
@@ -2061,33 +2347,12 @@ function Feed() {
   return (
     <>
       {!c.me && !one && <Hero />}
-      {c.me && !saved && !one && (
-        <section className="mobilecard">
-          <div className="spread">
-            <Person p={c.activeProfile} />
-            {!c.teamProfile && (
-              <span className="grade">{rating(c.current(c.uid))}</span>
-            )}
-          </div>
-          <div className="spread">
-            <a href="/painel" className="row">
-              <Shield size={17} />
-              {c.team(c.mine)?.name || "Sem time"}
-            </a>
-            <a
-              href={c.teamProfile ? "/times/" + c.teamProfile.slug : href(c.me)}
-            >
-              Ver perfil ↗
-            </a>
-          </div>
-        </section>
-      )}
-      {!c.page && c.me && <HomeOpportunities />}
       {saved || one ? (
         <h1>{saved ? "Salvos" : "Publicação"}</h1>
       ) : (
         <>
-          <div className="tabs">
+          {clips && <Clips close={() => showClips(false)} />}
+          <div className="tabs feedTabs">
             <button
               className={!following ? "on" : ""}
               onClick={() => set(false)}
@@ -2100,12 +2365,19 @@ function Feed() {
             >
               Seguindo
             </button>
+            <button className="clipsButton" onClick={() => showClips(true)}>
+              <Clapperboard size={17} />
+              Vídeos
+            </button>
             <a href="/desafios">Agenda</a>
           </div>
+          {!c.page && c.me && <HomeOpportunities />}
           {c.me && (
             <a href="/postar" className="composer row">
               <Avatar p={c.activeProfile} />
-              Compartilhe uma publicação…
+              <span>
+                Publicar como <b>{c.activeProfile?.name}</b>
+              </span>
               <ImagePlus />
             </a>
           )}

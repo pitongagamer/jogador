@@ -277,6 +277,91 @@ async function contextFor(browser, id) {
   );
   return { page, errors };
 }
+async function testClips(browser, root) {
+  const cap = await contextFor(browser, ids.captain);
+  const p = cap.page;
+  try {
+    const webm = await p.evaluate(async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 180;
+      canvas.height = 320;
+      const ctx = canvas.getContext("2d");
+      const recorder = new MediaRecorder(canvas.captureStream(12), {
+        mimeType: "video/webm",
+      });
+      const blob = new Promise(
+        (resolve) => (recorder.ondataavailable = (e) => resolve(e.data)),
+      );
+      recorder.start();
+      for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = i % 2 ? "green" : "black";
+        ctx.fillRect(0, 0, 180, 320);
+        await new Promise((r) => setTimeout(r, 80));
+      }
+      recorder.stop();
+      return Array.from(new Uint8Array(await (await blob).arrayBuffer()));
+    });
+    const clips = [1, 2].map((n) => ({
+      actor: ids.athlete,
+      created: new Date().toISOString(),
+      id: postId.slice(0, -1) + n,
+      media: n + ".webm",
+      caption: "Lance " + n,
+      video: true,
+      post_likes: [],
+      post_comments: [],
+    }));
+    let likes = 0;
+    await p.route("**/rest/v1/posts?*", (r) =>
+      r.fulfill({
+        json: r.request().url().includes("video=eq.true") ? clips : [],
+      }),
+    );
+    await p.route("**/rest/v1/post_likes*", (r) => {
+      likes++;
+      return r.fulfill({ json: null });
+    });
+    await p.route("**/*.webm", (r) =>
+      r.fulfill({ contentType: "video/webm", body: Buffer.from(webm) }),
+    );
+    await p.goto(root);
+    p.setDefaultTimeout(10000);
+    await p.getByRole("button", { name: "Vídeos", exact: true }).click();
+    const d = p.locator("dialog");
+    await d.getByText("Lance 1").waitFor();
+    await p.waitForFunction(
+      () => document.querySelector("dialog video")?.currentTime > 0,
+    );
+    await d.getByLabel("Ativar som").click();
+    const client = await p.context().newCDPSession(p);
+    async function touch(type, x, y) {
+      await client.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+      });
+    }
+    await touch("touchStart", 160, 500);
+    await touch("touchMove", 160, 200);
+    await touch("touchEnd");
+    await d.getByText("Lance 2").waitFor();
+    assert.equal(await d.locator("video").evaluate((v) => v.muted), false);
+    await p.touchscreen.tap(140, 330);
+    await p.touchscreen.tap(140, 330);
+    await p.waitForTimeout(500);
+    await d.getByLabel("Comentários", { exact: true }).click();
+    await d.getByPlaceholder("Comente o lance").waitFor();
+    await d.getByLabel("Fechar comentários").click();
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.keyboard.press("ArrowUp");
+    await d.getByText("Lance 1").waitFor();
+    await p.keyboard.press("Escape");
+    await d.waitFor({ state: "detached" });
+    assert.equal(likes, 1);
+    assert.deepEqual(cap.errors, []);
+  } finally {
+    await p.close();
+  }
+}
 (async () => {
   const launch = {};
   if (process.env.JOGADOR_TEST_CHROMIUM)
@@ -286,6 +371,7 @@ async function contextFor(browser, id) {
   const browser = await chromium.launch(launch);
   const root = process.env.JOGADOR_TEST_URL || "http://127.0.0.1:4173";
   try {
+    await testClips(browser, root);
     const cap = await contextFor(browser, ids.captain);
     const p = cap.page;
     await p.goto(root);
@@ -351,6 +437,18 @@ async function contextFor(browser, id) {
     assert.equal(posts.length, 1);
     assert.equal(posts[0].publisher, ids.team);
     assert.equal(posts[0].slides.length, 1);
+    const canvas = p.locator(".mediaCanvas").first();
+    await canvas.scrollIntoViewIfNeeded();
+    await canvas.dispatchEvent("touchstart", {
+      touches: [{ identifier: 1, clientX: 240, clientY: 150 }],
+    });
+    await canvas.dispatchEvent("touchend", {
+      changedTouches: [{ identifier: 1, clientX: 40, clientY: 150 }],
+    });
+    await p
+      .locator(".slideDots [aria-current=true][aria-label='Ver mídia 2']")
+      .waitFor();
+    await p.getByLabel("Ver mídia 1").click();
     assert.equal(posts[0].design.filter, "Vibrante");
     assert.equal(uploads.length, 2);
     await p
