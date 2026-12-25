@@ -1,3 +1,4 @@
+import { AuthScreen } from "./AuthScreen";
 import { Photo, type Crop } from "./Photo";
 import React, {
   useState as state,
@@ -506,87 +507,8 @@ function Submit({ children }: any) {
   );
 }
 function Auth() {
-  const { run, tell, page } = ctx(),
-    signup = page === "cadastro",
-    reset = page === "senha";
-  const [forgot, set] = state(false),
-    [sent, done] = state(false);
-  if (sent)
-    return (
-      <Empty title="Confira seu e-mail">
-        Abra o link enviado para continuar. <a href="/entrar">Entrar</a>
-      </Empty>
-    );
-  return (
-    <section>
-      <h1>
-        {reset
-          ? "Nova senha"
-          : forgot
-            ? "Recuperar acesso"
-            : signup
-              ? "Crie sua conta"
-              : "Entre no Jogador"}
-      </h1>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const { email, password } = form(e);
-          run(async () => {
-            if (forgot) {
-              await read(db.auth.resetPasswordForEmail(email));
-              done(true);
-              return;
-            }
-            if (reset) {
-              await read(db.auth.updateUser({ password }));
-              tell("Senha atualizada.");
-              go("/");
-              return;
-            }
-            const d = await read(
-              signup
-                ? db.auth.signUp({ email, password })
-                : db.auth.signInWithPassword({ email, password }),
-            );
-            if (d.session) go("/");
-            else done(true);
-          });
-        }}
-      >
-        {!reset && <Field label="E-mail" name="email" type="email" />}
-        {!forgot && (
-          <Field
-            name="password"
-            type="password"
-            label="Senha · mínimo de 8 caracteres"
-            minLength={8}
-          />
-        )}
-        <Submit>
-          {reset
-            ? "Salvar"
-            : forgot
-              ? "Enviar link"
-              : signup
-                ? "Cadastrar"
-                : "Entrar"}
-        </Submit>
-      </form>
-      {!reset && (
-        <div className="spread">
-          <a href={signup ? "/entrar" : "/cadastro"}>
-            {signup ? "Já tenho conta" : "Criar conta"}
-          </a>
-          {!signup && (
-            <button onClick={() => set(!forgot)}>
-              {forgot ? "Voltar" : "Esqueci a senha"}
-            </button>
-          )}
-        </div>
-      )}
-    </section>
-  );
+  const { page, tell } = ctx();
+  return <AuthScreen key={page} page={page} tell={tell} />;
 }
 const imageTypes = "image/png,image/jpeg,image/webp";
 function LocationFields({ p }: any) {
