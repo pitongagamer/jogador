@@ -5,6 +5,8 @@ import React, {
   useEffect as effect,
   createContext,
   useContext,
+  lazy,
+  Suspense,
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -63,6 +65,7 @@ import {
   type Row,
 } from "./core";
 import "./style.css";
+const PlayersDirectory = lazy(() => import("./PlayersDirectory"));
 const C = createContext<Row>({});
 const ctx = () => useContext(C);
 const find = (list: Row[], id: string) => list?.find((x) => x.id === id);
@@ -265,6 +268,7 @@ function App() {
   const links = [
     ["", "Início", Home],
     ["explorar", "Explorar", Compass],
+    ["jogadores", "Jogadores", Users],
     ["times", "Times", Shield],
     ["desafios", "Jogos", CalendarDays],
     ["mensagens", "Mensagens", MessagesSquare],
@@ -275,6 +279,7 @@ function App() {
     [
       "",
       "explorar",
+      "jogadores",
       "atleta",
       "times",
       "post",
@@ -299,6 +304,15 @@ function App() {
     <ClubMenu />
   ) : page === "atleta" ? (
     <Player />
+  ) : page === "jogadores" ? (
+    <Suspense fallback={<Loading />}>
+      <PlayersDirectory
+        athletes={data.athletes || []}
+        teams={data.teams || []}
+        memberships={data.team_members || []}
+        me={me}
+      />
+    </Suspense>
   ) : page === "explorar" ? (
     <Explore />
   ) : page === "postar" ? (
@@ -466,10 +480,10 @@ function App() {
         <footer>
           {[
             links[0],
-            links[1],
-            ["postar", "Publicar", Plus],
             links[2],
-            links[4],
+            ["postar", "Publicar", Plus],
+            links[3],
+            links[5],
           ].map(([slug, label, I]: any) => (
             <a
               key={slug}
@@ -504,9 +518,21 @@ function Empty({ title, children }: any) {
   );
 }
 function Avatar({ p }: any) {
-  return p ? (
-    <img className="avatar" src={pic(p.photo || p.badge)} alt={p.name} />
-  ) : null;
+  const path = p?.photo || p?.badge;
+  const [failed, setFailed] = state("");
+  if (!p) return null;
+  return path && failed !== path ? (
+    <img
+      className="avatar"
+      src={pic(path)}
+      alt={p.name}
+      onError={() => setFailed(path)}
+    />
+  ) : (
+    <span className="avatar avatarFallback" role="img" aria-label={p.name}>
+      <UserRound size={20} />
+    </span>
+  );
 }
 function Person({ p }: any) {
   return !p ? null : (
@@ -841,6 +867,7 @@ function Explore({ clubs = false }) {
         <button className={isTeam ? "on" : ""} onClick={() => choose(true)}>
           Times
         </button>
+        <a href="/jogadores">Jogadores</a>
         <a href="/desafios">Jogos</a>
       </div>
       {!isTeam && (

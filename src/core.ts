@@ -111,9 +111,27 @@ export const tables = [
   "receipts",
   "saves",
 ];
+// The public API returns only a bounded number of rows per request.
+async function readDirectoryPages(table: string): Promise<Row[]> {
+  const size = 500;
+  const rows: Row[] = [];
+  for (let start = 0; ; start += size) {
+    const page = await read(
+      db
+        .from(table)
+        .select("*")
+        .order("id")
+        .range(start, start + size - 1),
+    );
+    rows.push(...page);
+    if (page.length < size) return rows;
+  }
+}
 export async function loadAll(uid: string) {
   const entries = await Promise.all(
     tables.slice(0, uid ? undefined : 5).map(async (t) => {
+      if (["player_directory", "teams", "team_members"].includes(t))
+        return [t, await readDirectoryPages(t)];
       let req = db.from(t).select("*");
       if (t === "notifications")
         req = req.order("created", { ascending: false }).limit(80);

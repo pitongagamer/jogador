@@ -983,3 +983,284 @@ audio {
   border-radius: 10px;
   border: 1px solid #f4c2b7;
 }
+
+/* Player directory */
+.directoryHero {
+  background: linear-gradient(132deg, #142922, #0f1918);
+  color: #fff;
+  padding: 24px;
+  border-radius: 22px;
+  display: grid;
+  gap: 12px;
+}
+.directoryHero .tile {
+  color: #14211f;
+  width: 36px;
+}
+.directoryHero small {
+  color: #baff46;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.directoryHero p {
+  color: #d4ddd6;
+}
+.directoryMetrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  border-top: 1px solid #ffffff24;
+  padding-top: 14px;
+  color: #cce0d3;
+  font-size: 12px;
+}
+.directoryMetrics b {
+  color: white;
+  font-size: 21px;
+  margin-right: 4px;
+}
+.directoryMetrics a {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: #c2ff64;
+}
+.directoryFilters {
+  gap: 16px;
+}
+.directoryFilters h2 {
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.directoryFilters button {
+  font-size: 13px;
+  color: #375f38;
+}
+.directorySearch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.directorySearch svg {
+  position: absolute;
+  left: 12px;
+  color: var(--muted);
+}
+.directorySearch input {
+  width: 100%;
+  padding-left: 38px;
+}
+.directoryFields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.directoryFields label,
+.directoryResultHead label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  min-width: 0;
+}
+.directoryFields input,
+.directoryFields select,
+.directoryResultHead select {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 7px;
+  font-size: 13px;
+}
+.directoryLocation {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+  background: #f8faf5;
+}
+.directoryLocation small {
+  font-size: 11px;
+}
+.directoryAdvanced summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--muted);
+}
+.directoryAdvanced .directoryFields {
+  margin-top: 10px;
+}
+.directoryCheck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.directoryCheck input {
+  width: auto;
+}
+.directoryResultHead h2 {
+  font-size: 20px;
+}
+.directoryResultHead > label {
+  max-width: 145px;
+}
+.directoryResults {
+  gap: 0;
+  padding: 0 16px;
+}
+.directoryPlayer {
+  display: grid;
+  gap: 11px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+.directoryPlayer:last-child {
+  border-bottom: 0;
+}
+.directoryPlayerTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.directoryPerson {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.directoryPerson .avatar,
+.directoryAvatar {
+  width: 50px;
+  height: 50px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #e4edde;
+}
+.directoryAvatar {
+  display: grid;
+  place-items: center;
+}
+.directoryPerson span {
+  min-width: 0;
+}
+.directoryPerson strong {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.directoryPerson small {
+  font-size: 11px;
+}
+.directoryValue {
+  text-align: right;
+  flex-shrink: 0;
+}
+.directoryValue small {
+  font-size: 10px;
+}
+.directoryValue b {
+  font-size: 17px;
+  color: #356229;
+}
+.directoryMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.directoryMeta span {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+.directoryStats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  background: #f6f8f4;
+  padding: 10px;
+  border-radius: 12px;
+  text-align: center;
+}
+.directoryStats small {
+  font-size: 11px;
+}
+.directoryPlayerFooter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+.directoryPlayerFooter small {
+  font-size: 10px;
+}
+.directoryStatus {
+  color: #64726f;
+  font-size: 11px;
+  padding: 5px 9px;
+  border-radius: 99px;
+  background: #eef0ec;
+}
+.directoryStatus.available {
+  background: #e9f9dc;
+  color: #375f38;
+  font-weight: 600;
+}
+.directoryPlayerFooter .btn {
+  padding: 8px 11px;
+  font-size: 12px;
+}
+.directoryEmpty {
+  padding: 32px 12px;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+}
+.directoryResults > button {
+  margin: 12px 0;
+  justify-content: center;
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (max-width: 390px) {
+  .directoryFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .directoryLocation .directoryFields label:nth-child(2) {
+    grid-column: 1/-1;
+    grid-row: 1;
+  }
+  .directoryPlayerTop {
+    align-items: flex-start;
+  }
+  .directoryPlayerFooter .btn {
+    margin-left: auto;
+  }
+}
+.avatarFallback {
+  display: inline-grid;
+  place-items: center;
+  background: #e4edde;
+  color: #415c4c;
+  flex-shrink: 0;
+}

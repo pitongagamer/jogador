@@ -1,0 +1,5 @@
+Fonte: https://github.com/kelvins/municipios-brasileiros
+Arquivo: csv/municipios.csv, commit 503e2f70bbf1b4b7ec0b1f68b09086ccc38fe861
+Licença MIT (municipios-LICENSE.txt).
+Transformação: somente nome, UF, latitude e longitude, em arrays JSON.
+Referências municipais aproximadas; não são coordenadas de residência de atletas.

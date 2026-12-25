@@ -35,3 +35,14 @@ Na mesma conta, capitães alternam entre seu perfil pessoal e o do clube no cabe
 No editor, escolha até cinco mídias, filtro, enquadramento, texto de sobreposição e trilha de arquivo próprio ou autorizado. A trilha é reproduzida por controle separado, não incorporada ao vídeo. Edição preserva a autoria. Use Enviar a alguém para compartilhar publicações numa conversa privada. Não há catálogo musical nem API externa paga. Limites de armazenamento e hospedagem continuam aplicáveis.
 
 Antes de publicação: testar em duas contas de homologação (capitão e atleta), trocar de perfil, editar próprio post, tentar alterar de conta sem permissão, enviar e abrir publicação em conversa, aceitar e recusar proposta, conferir valores, seguir clube, testar editor no desktop e no telefone.
+
+### Central de Jogadores
+A rota `/jogadores` reúne os perfis públicos, time atual, posição, idade,
+altura, estatísticas, valor esportivo J$ e cachê por partida. Os filtros usam
+dados cadastrados na própria rede. O raio é calculado em linha reta entre
+referências municipais brasileiras, não a partir de GPS ou endereço pessoal.
+A base local de municípios e a licença estão em `public/data/`.
+
+Teste de interface opcional, usando dados fictícios e sem enviar nada ao Supabase:
+com Playwright e Chromium instalados, execute `npm run dev -- --port 4173` e,
+em outro terminal, `node tests/directory-browser.cjs`.
