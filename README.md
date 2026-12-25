@@ -49,3 +49,9 @@ em outro terminal, `node tests/directory-browser.cjs`.
 
 O roteiro `node tests/journey-browser.cjs` simula capitão, troca de perfil,
 proposta de contratação e aceite do atleta usando apenas respostas fictícias.
+
+O cadastro inicial permite um avatar padrão (foto real é opcional), sugere
+municípios por UF e organiza os dados em três grupos. O roteiro
+`node tests/auth-onboarding-browser.cjs` simula cadastro, limite de e-mail,
+login, recuperação de acesso, criação de perfil e retorno à rota solicitada
+sem criar contas ou enviar e-mails reais.

@@ -1,8 +1,34 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, RotateCcw } from "lucide-react";
+import { Camera, RotateCcw, UserRound } from "lucide-react";
 import { pic } from "./core";
 type Offset = { x: number; y: number };
 const center = { x: 0, y: 0 };
+async function defaultAvatar(): Promise<File> {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 640;
+  const context = canvas.getContext("2d");
+  if (!context)
+    throw Error("Não foi possível criar o avatar. Selecione uma foto.");
+  context.fillStyle = "#e4edde";
+  context.fillRect(0, 0, 640, 640);
+  context.fillStyle = "#456a54";
+  context.beginPath();
+  context.arc(320, 230, 88, 0, Math.PI * 2);
+  context.fill();
+  context.beginPath();
+  context.ellipse(320, 446, 158, 112, 0, Math.PI, Math.PI * 2);
+  context.lineTo(478, 480);
+  context.lineTo(162, 480);
+  context.closePath();
+  context.fill();
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", 0.86),
+  );
+  if (!blob)
+    throw Error("Não foi possível criar o avatar. Selecione uma foto.");
+  return new File([blob], "avatar.jpg", { type: "image/jpeg" });
+}
+
 export type Crop = () => Promise<File | undefined>;
 export function Photo({
   path,
@@ -61,7 +87,11 @@ export function Photo({
   }, [img, x, y, scale, edit]);
   output.current = async () => {
     if (!edit && path) return;
-    if (!edit || !img || !canvas.current || error)
+    if (!edit && !path) {
+      if (error) throw Error(error);
+      return defaultAvatar();
+    }
+    if (!img || !canvas.current || error)
       throw Error(error || "Escolha uma foto e aguarde a prévia.");
     const blob = await new Promise<Blob | null>((ok) =>
       canvas.current!.toBlob(ok, "image/jpeg", 0.92),
@@ -72,6 +102,11 @@ export function Photo({
   return (
     <div className="photoBox">
       {path && !edit && <img alt="Foto atual" src={pic(path)} />}
+      {!path && !edit && (
+        <div className="optionalAvatar" aria-label="Avatar padrão">
+          <UserRound size={52} />
+        </div>
+      )}
       <div className="row">
         <label className="btn green">
           <Camera />
@@ -97,16 +132,16 @@ export function Photo({
             }}
           />
         </label>
-        {path && (
+        {(path || edit || error) && (
           <button
             type="button"
             onClick={() => {
               setFile(undefined);
-              setEdit(!edit);
+              setEdit(path ? !edit : false);
               setError("");
             }}
           >
-            {edit ? "Cancelar" : "Reenquadrar"}
+            {!path ? "Usar avatar padrão" : edit ? "Cancelar" : "Reenquadrar"}
           </button>
         )}
       </div>
@@ -189,7 +224,12 @@ export function Photo({
           <small>O recorte será aplicado ao salvar o perfil.</small>
         </>
       ) : (
-        <small>JPG, PNG ou WebP · até 5 MB</small>
+        <small>
+          {!path
+            ? "Foto opcional. Se preferir, usaremos um avatar padrão. "
+            : ""}
+          JPG, PNG ou WebP · até 5 MB
+        </small>
       )}
     </div>
   );

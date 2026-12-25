@@ -1367,3 +1367,74 @@ audio {
   padding: 7px 11px;
   font-size: 15px;
 }
+.passwordField {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  position: relative;
+}
+.passwordField input {
+  width: 100%;
+  padding-right: 48px;
+}
+.passwordToggle {
+  position: absolute;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 36px;
+  color: var(--muted);
+}
+.authActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+}
+.authActions button {
+  text-align: left;
+  color: #365744;
+  font-size: 14px;
+}
+.locationFields {
+  display: grid;
+  gap: 6px;
+}
+.locationFields .grid {
+  grid-template-columns: minmax(80px, 1fr) minmax(0, 2fr);
+}
+.onboardingStep {
+  font-size: 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 15px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.onboardingStep span {
+  display: grid;
+  place-items: center;
+  background: var(--lime);
+  color: var(--ink);
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  font-size: 14px;
+}
+.optionalAvatar {
+  display: grid;
+  place-items: center;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  background: #e4edde;
+  color: #456a54;
+}
+.authPassword {
+  display: grid;
+  gap: 5px;
+}
+.signedInPending {
+  color: #c8d3cf;
+}

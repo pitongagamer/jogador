@@ -1,4 +1,6 @@
 import { AuthScreen } from "./AuthScreen";
+import { safeReturnPath } from "./authPolicy.mjs";
+import { normalize, resolveCity } from "./playerDirectory.mjs";
 import { Photo, type Crop } from "./Photo";
 import React, {
   useState as state,
@@ -134,6 +136,21 @@ function App() {
   }, [mobileMenu]);
   const uid = session?.user.id || "",
     refresh = () => rev((x) => x + 1);
+  const path = url.split("?")[0],
+    [, page, sub] = path.split("/");
+  const guest =
+    [
+      "",
+      "explorar",
+      "jogadores",
+      "atleta",
+      "times",
+      "post",
+      "entrar",
+      "cadastro",
+      "desafios",
+    ].includes(page) && path !== "/times/novo";
+  const authOnly = !uid && (!guest || ["entrar", "cadastro"].includes(page));
   function report(e: any) {
     tell(
       e.code === "23505"
@@ -178,7 +195,7 @@ function App() {
     };
   }, []);
   effect(() => {
-    if (session === undefined) return;
+    if (session === undefined || authOnly) return;
     let active = true;
     fail(false);
     loadAll(uid)
@@ -194,7 +211,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [uid, revision, session === undefined]);
+  }, [uid, revision, session === undefined, authOnly]);
   effect(() => {
     if (!uid) return;
     let ch = db.channel("alerts" + uid);
@@ -229,9 +246,7 @@ function App() {
       setBusy(false);
     }
   }
-  const path = url.split("?")[0],
-    [, page, sub] = path.split("/"),
-    player = (id: string) => find(data.athletes, id),
+  const player = (id: string) => find(data.athletes, id),
     team = (id: string) => find(data.teams, id),
     me = player(uid);
   const members = (id: string) =>
@@ -256,7 +271,7 @@ function App() {
   };
   const versus = (h: Row) => team(h.home)?.name + " × " + team(h.away)?.name;
   const requireUser = () => {
-    if (!me) go("/entrar");
+    if (!me) go("/entrar?voltar=" + encodeURIComponent(safeReturnPath(url)));
     return !!me;
   };
   const value = {
@@ -272,6 +287,7 @@ function App() {
     player,
     page,
     sub,
+    url,
     refresh,
     run,
     report,
@@ -293,67 +309,56 @@ function App() {
     ["propostas", "Propostas", Trophy],
     ["salvos", "Salvos", Bookmark],
   ];
-  const guest =
-    [
-      "",
-      "explorar",
-      "jogadores",
-      "atleta",
-      "times",
-      "post",
-      "entrar",
-      "cadastro",
-      "desafios",
-    ].includes(page) && path != "/times/novo";
   const ready = data.uid === uid && session !== undefined;
-  const content = !ready ? (
-    fault ? (
-      <button onClick={refresh}>Tentar novamente</button>
+  const content =
+    session !== undefined && authOnly ? (
+      <Auth />
+    ) : session !== undefined && page === "senha" ? (
+      <Auth />
+    ) : !ready ? (
+      fault ? (
+        <button onClick={refresh}>Tentar novamente</button>
+      ) : (
+        <Loading />
+      )
+    ) : (uid && !me) || (uid && page === "editar") ? (
+      <Onboarding />
+    ) : page === "pro" || page === "painel" ? (
+      <ClubMenu />
+    ) : page === "atleta" ? (
+      <Player />
+    ) : page === "jogadores" ? (
+      <Suspense fallback={<Loading />}>
+        <PlayersDirectory
+          athletes={data.athletes || []}
+          teams={data.teams || []}
+          memberships={data.team_members || []}
+          me={me}
+        />
+      </Suspense>
+    ) : page === "explorar" ? (
+      <Explore />
+    ) : page === "postar" ? (
+      <PostForm />
+    ) : page === "times" ? (
+      sub === "novo" ? (
+        <TeamForm />
+      ) : sub ? (
+        <Team />
+      ) : (
+        <Explore clubs />
+      )
+    ) : page === "desafios" ? (
+      <Games />
+    ) : page === "mensagens" ? (
+      <Inbox />
+    ) : page === "propostas" ? (
+      <Offers />
+    ) : page === "avisos" ? (
+      <Notices />
     ) : (
-      <Loading />
-    )
-  ) : page === "senha" && uid ? (
-    <Auth />
-  ) : (uid && !me) || (uid && page === "editar") ? (
-    <Onboarding />
-  ) : !uid && (!guest || ["entrar", "cadastro"].includes(page)) ? (
-    <Auth />
-  ) : page === "pro" || page === "painel" ? (
-    <ClubMenu />
-  ) : page === "atleta" ? (
-    <Player />
-  ) : page === "jogadores" ? (
-    <Suspense fallback={<Loading />}>
-      <PlayersDirectory
-        athletes={data.athletes || []}
-        teams={data.teams || []}
-        memberships={data.team_members || []}
-        me={me}
-      />
-    </Suspense>
-  ) : page === "explorar" ? (
-    <Explore />
-  ) : page === "postar" ? (
-    <PostForm />
-  ) : page === "times" ? (
-    sub === "novo" ? (
-      <TeamForm />
-    ) : sub ? (
-      <Team />
-    ) : (
-      <Explore clubs />
-    )
-  ) : page === "desafios" ? (
-    <Games />
-  ) : page === "mensagens" ? (
-    <Inbox />
-  ) : page === "propostas" ? (
-    <Offers />
-  ) : page === "avisos" ? (
-    <Notices />
-  ) : (
-    <Feed />
-  );
+      <Feed />
+    );
   return (
     <C.Provider value={value}>
       <div onClick={navigate}>
@@ -411,9 +416,28 @@ function App() {
                     {mobileMenu ? <X /> : <Menu />}
                   </button>
                 </>
+              ) : uid ? (
+                <div className="row">
+                  <small className="signedInPending">Seu perfil</small>
+                  <button
+                    type="button"
+                    onClick={() => run(() => read(db.auth.signOut()))}
+                  >
+                    Sair
+                  </button>
+                </div>
               ) : (
                 <>
-                  <a href="/entrar">Entrar</a>
+                  <a
+                    href={
+                      page && !["entrar", "cadastro"].includes(page)
+                        ? "/entrar?voltar=" +
+                          encodeURIComponent(safeReturnPath(url))
+                        : "/entrar"
+                    }
+                  >
+                    Entrar
+                  </a>
                   <a href="/cadastro" className="btn green">
                     Criar conta <ArrowUpRight size={16} />
                   </a>
@@ -707,15 +731,84 @@ function Submit({ children }: any) {
   );
 }
 function Auth() {
-  const { page, tell } = ctx();
-  return <AuthScreen key={page} page={page} tell={tell} />;
+  const { page, tell, uid, url } = ctx();
+  const direct = ["entrar", "cadastro"].includes(page);
+  const destination = direct
+    ? new URLSearchParams(url.split("?")[1] || "").get("voltar")
+    : url;
+  return (
+    <AuthScreen
+      key={page + ":" + String(!!uid)}
+      page={page}
+      tell={tell}
+      returnTo={safeReturnPath(destination)}
+      resetAllowed={!!uid}
+    />
+  );
 }
 const imageTypes = "image/png,image/jpeg,image/webp";
 function LocationFields({ p }: any) {
+  const datalistId = React.useId();
+  const [city, setCity] = state(p.city || ""),
+    [uf, setUf] = state(p.uf || "SP"),
+    [cities, setCities] = state<[string, string, number, number][]>([]);
+  effect(() => {
+    const controller = new AbortController();
+    fetch("/data/municipios.json", { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw Error("Municípios");
+        return r.json();
+      })
+      .then((rows) => setCities(rows))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  const canonical = resolveCity(cities, city, uf);
+  const matches = cities
+    .filter((c) => c[1] === uf && normalize(c[0]).includes(normalize(city)))
+    .slice(0, 90);
   return (
-    <div className="grid">
-      <Field label="Cidade" name="city" v={p.city} />
-      <Field label="UF" items={states} name="uf" v={p.uf || "SP"} />
+    <div className="locationFields">
+      <div className="grid">
+        <label>
+          UF
+          <select
+            name="uf"
+            aria-label="UF"
+            value={uf}
+            onChange={(e) => setUf(e.target.value)}
+            required
+          >
+            {options(states)}
+          </select>
+        </label>
+        <label>
+          Cidade
+          <input
+            name="city"
+            aria-label="Cidade"
+            list={datalistId}
+            value={city}
+            onChange={(e) => setCity(e.target.value)}
+            onBlur={() => {
+              if (canonical) setCity(canonical[0]);
+            }}
+            required
+            maxLength={100}
+            placeholder="Ex.: Tatuí"
+          />
+          <datalist id={datalistId}>
+            {matches.map((c) => (
+              <option key={c[0] + c[1]} value={c[0]} />
+            ))}
+          </datalist>
+        </label>
+      </div>
+      <small>
+        {city.trim() && cities.length && !canonical
+          ? "Confira o nome do município e a UF para aparecer na busca por distância."
+          : "Informe apenas município e UF, sem endereço ou localização exata."}
+      </small>
     </div>
   );
 }
@@ -733,8 +826,16 @@ function Onboarding() {
   );
   return (
     <section>
-      <h1>Ficha de atleta</h1>
-      <p>Esses dados e sua foto serão públicos.</p>
+      <h1>{me.id ? "Editar ficha de atleta" : "Complete seu perfil"}</h1>
+      <p>
+        {me.id
+          ? "Atualize seus dados para os times encontrarem você."
+          : "Compartilhe sua ficha esportiva, encontre times e publique seus lances."}
+      </p>
+      <small>
+        Seu nome esportivo, cidade/UF, idade, foto e estatísticas ficam
+        públicos. Seu endereço e e-mail não aparecem na ficha.
+      </small>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -743,6 +844,20 @@ function Onboarding() {
           run(async () => {
             const result = profile.safeParse(f);
             if (!result.success) throw Error(result.error.issues[0].message);
+            const fee =
+              feeMode === "free"
+                ? 0
+                : feeMode === "paid"
+                  ? Math.round(Number(f.fee) * 100)
+                  : null;
+            if (
+              feeMode === "paid" &&
+              (fee === null ||
+                !Number.isInteger(fee) ||
+                fee < 1 ||
+                fee > 99999999)
+            )
+              throw Error("Informe um valor válido por partida.");
             const cropped = await output.current();
             const photo = cropped ? await upload(cropped, uid) : me.photo;
             await read(
@@ -751,12 +866,7 @@ function Onboarding() {
                 id: uid,
                 photo,
                 secondary: sec.filter((x) => x !== f.pos),
-                fee_cents:
-                  feeMode === "free"
-                    ? 0
-                    : feeMode === "paid"
-                      ? Math.round(Number(f.fee) * 100)
-                      : null,
+                fee_cents: fee,
               }),
             );
             refresh();
@@ -764,6 +874,9 @@ function Onboarding() {
           });
         }}
       >
+        <h2 className="onboardingStep">
+          <span>1</span> Identidade e localização
+        </h2>
         <Photo path={me.photo} output={output} />
         <Field label="Nome" name="name" v={me.name} />
         <Field
@@ -791,6 +904,9 @@ function Onboarding() {
             v={me.height}
           />
         </div>
+        <h2 className="onboardingStep">
+          <span>2</span> Sua ficha esportiva
+        </h2>
         <Field
           label="Modalidade principal"
           items={sports}
@@ -853,6 +969,9 @@ function Onboarding() {
           items={["Direito", "Esquerdo", "Ambidestro"]}
           v={me.dominant}
         />
+        <h2 className="onboardingStep">
+          <span>3</span> Disponibilidade e cachê
+        </h2>
         <Field
           label="Disponibilidade"
           name="availability"
@@ -878,7 +997,11 @@ function Onboarding() {
             v={me.fee_cents ? me.fee_cents / 100 : undefined}
           />
         )}
-        <Submit>Salvar perfil</Submit>
+        <small>
+          O cachê é opcional e pode ser alterado depois. Ele não é cobrado
+          automaticamente pelo Jogador.
+        </small>
+        <Submit>{me.id ? "Salvar perfil" : "Concluir cadastro"}</Submit>
       </form>
       <button onClick={() => db.auth.signOut()}>Sair</button>
     </section>

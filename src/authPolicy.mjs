@@ -126,3 +126,23 @@ export function saveCooldown(storage, seconds, now = Date.now()) {
   } catch {}
   return until;
 }
+
+// Only return to known internal app routes; never honor external redirect URLs.
+export function safeReturnPath(value) {
+  const path = String(value || "/");
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\"))
+    return "/";
+  try {
+    const parsed = new URL(path, "https://jogador.local");
+    if (parsed.origin !== "https://jogador.local") return "/";
+    if (
+      !/^\/(?:|(?:explorar|jogadores|atleta|times|post|postar|painel|mensagens|avisos|salvos|propostas|desafios|editar|pro)(?:\/[a-zA-Z0-9_-]+)?)$/.test(
+        parsed.pathname,
+      )
+    )
+      return "/";
+    return parsed.pathname + parsed.search;
+  } catch {
+    return "/";
+  }
+}

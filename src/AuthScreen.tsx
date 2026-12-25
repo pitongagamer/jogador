@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { db, go, read } from "./core";
 import {
   classifyAuthError,
@@ -10,6 +10,7 @@ import {
   readCooldown,
   saveCooldown,
   secondsLeft,
+  safeReturnPath,
 } from "./authPolicy.mjs";
 
 const siteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY || "").trim();
@@ -111,16 +112,31 @@ type Sent = "confirmation" | "recovery" | null;
 export function AuthScreen({
   page,
   tell,
+  returnTo = "/",
+  resetAllowed = false,
 }: {
   page: string;
   tell: (message: string) => void;
+  returnTo?: string;
+  resetAllowed?: boolean;
 }) {
   const initial: Mode =
-    page === "cadastro" ? "signup" : page === "senha" ? "reset" : "login";
+    page === "cadastro"
+      ? "signup"
+      : page === "senha"
+        ? resetAllowed
+          ? "reset"
+          : "recovery"
+        : "login";
   const [mode, setMode] = useState<Mode>(initial);
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState<Sent>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(
+    page === "senha" && !resetAllowed
+      ? "O link de recuperação não está ativo. Solicite um novo link."
+      : "",
+  );
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [captcha, setCaptcha] = useState("");
   const [captchaVersion, setCaptchaVersion] = useState(0);
@@ -150,6 +166,7 @@ export function AuthScreen({
   function changeMode(next: Mode) {
     if (lock.current) return;
     setMode(next);
+    setShowPassword(false);
     setSent(null);
     setError("");
     setCaptcha("");
@@ -233,7 +250,7 @@ export function AuthScreen({
             }),
       );
       if (result.session) {
-        go("/");
+        go(safeReturnPath(returnTo));
         return;
       }
       // Supabase intentionally obfuscates existing accounts; no public email lookup.
@@ -320,20 +337,35 @@ export function AuthScreen({
           </label>
         )}
         {isPassword && (
-          <label>
-            {mode === "login" ? "Senha" : "Senha · mínimo de 8 caracteres"}
-            <input
-              key={mode}
-              name="password"
-              type="password"
-              autoComplete={
-                mode === "login" ? "current-password" : "new-password"
-              }
-              minLength={mode === "login" ? undefined : 8}
-              required
-              disabled={busy}
-            />
-          </label>
+          <div className="authPassword">
+            <label htmlFor="authPasswordInput">
+              {mode === "login" ? "Senha" : "Senha · mínimo de 8 caracteres"}
+            </label>
+            <div className="passwordField">
+              <input
+                key={mode}
+                id="authPasswordInput"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete={
+                  mode === "login" ? "current-password" : "new-password"
+                }
+                minLength={mode === "login" ? undefined : 8}
+                required
+                disabled={busy}
+              />
+              <button
+                type="button"
+                className="passwordToggle"
+                aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((v) => !v)}
+                disabled={busy}
+              >
+                {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+              </button>
+            </div>
+          </div>
         )}
         {needsCaptcha && <Captcha key={captchaVersion} onToken={setCaptcha} />}
         {error && (
@@ -357,7 +389,7 @@ export function AuthScreen({
         </button>
       </form>
       {mode !== "reset" && (
-        <div className="spread">
+        <div className="authActions">
           {mode !== "login" && (
             <button
               type="button"
