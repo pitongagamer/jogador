@@ -3989,11 +3989,14 @@ function Contract({ p }: any) {
     </div>
   );
 }
+const checkoutEndpoint = location.hostname.endsWith(".netlify.app")
+  ? "/.netlify/functions/pro"
+  : "/api/pro";
 function Pro() {
   const c = ctx(),
     [enabled, setEnabled] = state<boolean | null>(null);
   effect(() => {
-    fetch("/.netlify/functions/pro")
+    fetch(checkoutEndpoint)
       .then((r) => r.json())
       .then((d) => setEnabled(!!d.enabled))
       .catch(() => setEnabled(false));
@@ -4036,7 +4039,7 @@ function Pro() {
           onClick={() =>
             c.run(async () => {
               const { data } = await db.auth.getSession();
-              const res = await fetch("/.netlify/functions/pro", {
+              const res = await fetch(checkoutEndpoint, {
                 method: "POST",
                 headers: {
                   Authorization: "Bearer " + data.session?.access_token,

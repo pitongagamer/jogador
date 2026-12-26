@@ -28,7 +28,12 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request).catch(async () => {
         const cache = await caches.open(CACHE);
-        return (await cache.match("/offline.html")) || Response.error();
+        const page = await cache.match("/offline.html");
+        if (!page) return Response.error();
+        // Pages redirects /offline.html to /offline. Navigation fallback must not carry a redirect.
+        return page.redirected
+          ? new Response(page.body, { headers: { "Content-Type": "text/html; charset=utf-8" } })
+          : page;
       }),
     );
     return;
