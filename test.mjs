@@ -707,4 +707,55 @@ console.log(
   "OK: Bia campanhas preservam migração, quantidade, intervalo, pausa, teste manual, 40 frases inéditas após poda/limpeza, esgotamento",
 );
 
+// Individual moderation is limited to the system administrator.
+await db.exec("reset role");
+await db.exec(fs.readFileSync("supabase/011_bia_delete_post.sql", "utf8"));
+const removable = (await sql("select id from public.bia_test_posts limit 1"))[0]
+  .id;
+const settingsBeforeDelete = (
+  await sql("select * from jogador.bia_settings")
+)[0];
+const historyBeforeDelete = await sql(
+  "select count(*)::int n from jogador.bia_caption_history",
+);
+const postCountBeforeDelete = (
+  await sql("select count(*)::int n from public.bia_test_posts")
+)[0].n;
+await login(users[1]);
+await assert.rejects(
+  sql("select public.bia_delete_post($1)", [removable]),
+  /Apenas administradores do sistema/,
+);
+await assert.rejects(
+  sql("delete from public.bia_test_posts where id=$1", [removable]),
+);
+await db.exec("reset role; set role anon");
+await assert.rejects(sql("select public.bia_delete_post($1)", [removable]));
+await login(users[0]);
+assert.equal(
+  (await sql("select public.bia_delete_post($1) as deleted", [removable]))[0]
+    .deleted,
+  true,
+);
+assert.equal(
+  (await sql("select public.bia_delete_post($1) as deleted", [removable]))[0]
+    .deleted,
+  false,
+);
+await db.exec("reset role");
+assert.equal(
+  (await sql("select count(*)::int n from public.bia_test_posts"))[0].n,
+  postCountBeforeDelete - 1,
+);
+assert.deepEqual(
+  (await sql("select * from jogador.bia_settings"))[0],
+  settingsBeforeDelete,
+);
+assert.deepEqual(
+  await sql("select count(*)::int n from jogador.bia_caption_history"),
+  historyBeforeDelete,
+);
+console.log(
+  "OK: exclusão individual Bia exclusiva do ADM, sem alterar campanha ou histórico",
+);
 await db.close();

@@ -545,11 +545,13 @@ function App() {
               </a>
               <a href={teamProfile ? "/painel/" + teamProfile.slug : "/painel"}>
                 <Shield />{" "}
-                {teamProfile || mine
+                {teamProfile
                   ? "Painel do time"
                   : data.plan === "ADM"
                     ? "Painel ADM"
-                    : "Jogador Pro"}
+                    : mine
+                      ? "Painel do time"
+                      : "Jogador Pro"}
               </a>
               <a href="/propostas">
                 <Trophy /> Propostas{" "}
@@ -2763,30 +2765,118 @@ function Guide({ index, video }: { index: number; video: boolean }) {
     </article>
   );
 }
-function BiaTestFeed() {
+function BiaDeleteButton({
+  post,
+  onDeleted,
+}: {
+  post: Row;
+  onDeleted: () => void;
+}) {
+  const c = ctx();
+  const [confirm, setConfirm] = state(false);
+  const [busy, setBusy] = state(false);
+  const [error, setError] = state("");
+  const pending = React.useRef(false);
+  if (c.plan !== "ADM" || c.teamProfile) return null;
+  async function remove() {
+    if (pending.current || c.plan !== "ADM" || c.teamProfile) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await read(db.rpc("bia_delete_post", { p_post_id: post.id }));
+      onDeleted();
+    } catch {
+      setError("Não foi possível excluir a publicação. Tente novamente.");
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="biaDelete">
+      {confirm ? (
+        <>
+          <small>
+            Excluir esta publicação? O agendamento não será alterado.
+          </small>
+          <button
+            type="button"
+            className="btn biaDeleteDanger"
+            disabled={busy}
+            onClick={remove}
+          >
+            {busy ? "Excluindo…" : "Confirmar exclusão"}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={() => {
+              setConfirm(false);
+              setError("");
+            }}
+          >
+            Cancelar
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="btn biaDeleteDanger"
+          onClick={() => setConfirm(true)}
+        >
+          Excluir publicação
+        </button>
+      )}
+      {error && <small role="alert">{error}</small>}
+    </div>
+  );
+}
+function BiaTestFeed({
+  manage = false,
+  refresh = 0,
+}: {
+  manage?: boolean;
+  refresh?: number;
+}) {
   const c = ctx();
   const [tick, setTick] = state(0);
+  const [removed, setRemoved] = state<string[]>([]);
   effect(() => {
     const timer = setInterval(() => setTick((n) => n + 1), 60000);
     return () => clearInterval(timer);
   }, []);
   const resource = useRows(
-    "bia-public:" + c.revision + ":" + tick,
+    "bia-public:" + c.revision + ":" + tick + ":" + refresh + ":" + manage,
     () =>
       read(
         db
           .from("bia_test_posts")
           .select("*")
           .order("created", { ascending: false })
-          .limit(3),
+          .limit(manage ? 30 : 3),
       ),
     "bia-public",
   );
-  if (resource.error || !resource.value?.length) return null;
+  if (manage && (c.plan !== "ADM" || c.teamProfile)) return null;
+  if (resource.error)
+    return manage ? (
+      <p role="alert">
+        Falha ao carregar as publicações.{" "}
+        <button onClick={resource.retry}>Tentar novamente</button>
+      </p>
+    ) : null;
+  if (!resource.value) return manage ? <Loading /> : null;
+  const posts = resource.value.filter(
+    (post: Row) => !removed.includes(post.id),
+  );
+  if (!posts.length)
+    return manage ? <p>Nenhuma publicação de teste da Bia.</p> : null;
   return (
     <>
-      {resource.value.map((post: Row) => (
-        <article className="guide" key={post.id}>
+      {posts.map((post: Row) => (
+        <article className={manage ? "biaManagedPost" : "guide"} key={post.id}>
           <div className="row">
             <img src="/campo/bia.webp" alt="" loading="lazy" />
             <div>
@@ -2794,7 +2884,7 @@ function BiaTestFeed() {
               <small>Personagem IA · Publicação de teste</small>
             </div>
           </div>
-          {post.media_kind === "video" ? (
+          {manage ? null : post.media_kind === "video" ? (
             <video
               aria-label="Vídeo da Bia (teste)"
               src="/campo/bia.mp4"
@@ -2814,11 +2904,20 @@ function BiaTestFeed() {
           )}
           <div className="guideText">
             <p>{post.caption}</p>
-            <BiaVoice text={post.caption} />
+            {!manage && <BiaVoice text={post.caption} />}
             <small>
               {post.manual_test ? "Teste manual · " : ""}
               {new Date(post.created).toLocaleString("pt-BR")}
             </small>
+            {c.plan === "ADM" && (
+              <BiaDeleteButton
+                post={post}
+                onDeleted={() => {
+                  setRemoved((ids) => [...ids, post.id]);
+                  resource.retry();
+                }}
+              />
+            )}
           </div>
         </article>
       ))}
@@ -4472,7 +4571,8 @@ function BiaAdmin() {
     [busy, setBusy] = state(false),
     [notice, setNotice] = state(""),
     [error, setError] = state(false),
-    [confirmClear, setConfirmClear] = state(false);
+    [confirmClear, setConfirmClear] = state(false),
+    [postRefresh, setPostRefresh] = state(0);
   const actionRef = React.useRef(false);
   const messages = captions
     .split("\n")
@@ -4571,6 +4671,8 @@ function BiaAdmin() {
         ),
       );
       loadConfig(row);
+      if (action === "publish" || action === "clear")
+        setPostRefresh((n) => n + 1);
       setNotice(
         action === "save"
           ? "Configuração salva."
@@ -4842,6 +4944,14 @@ function BiaAdmin() {
             </div>
           )}
           {notice && <p role="status">{notice}</p>}
+          <details>
+            <summary>Gerenciar publicações da Bia</summary>
+            <p>
+              Exclua publicações individualmente, sem alterar a campanha ou o
+              histórico de textos.
+            </p>
+            <BiaTestFeed manage refresh={postRefresh} />
+          </details>
         </>
       )}
     </section>
@@ -4850,6 +4960,7 @@ function BiaAdmin() {
 function ClubMenu() {
   const c = ctx(),
     adm = c.plan === "ADM",
+    systemAdmin = adm && !c.sub && !c.teamProfile,
     mine = c.team(c.mine),
     [tab, choose] = state("Elenco");
   const t = c.sub
@@ -4904,7 +5015,7 @@ function ClubMenu() {
           "Contratos",
           "Jogos",
           "Gestão",
-          ...(adm ? ["Bia IA"] : []),
+          ...(systemAdmin ? ["Bia IA"] : []),
         ].map((x) => (
           <button
             className={tab === x ? "on" : ""}
@@ -4915,7 +5026,7 @@ function ClubMenu() {
           </button>
         ))}
       </div>
-      {tab === "Bia IA" && adm ? (
+      {tab === "Bia IA" && systemAdmin ? (
         <BiaAdmin />
       ) : tab === "Jogos" ? (
         <Games teamId={t?.id} />

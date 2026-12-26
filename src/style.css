@@ -2261,3 +2261,31 @@ section.socialProfile {
 .clipPost .reactionMenu button[aria-pressed="true"] {
   background: #d3facd;
 }
+
+.biaDelete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.biaDelete small {
+  flex-basis: 100%;
+}
+.biaDelete .biaDeleteDanger {
+  color: #922923;
+  border: 1px solid #ebc5c2;
+  background: #fff4f3;
+}
+.biaManagedPost {
+  border: 1px solid #e0e5dd;
+  border-radius: 12px;
+  padding: 12px;
+  margin-top: 10px;
+}
+.biaManagedPost > .row > img {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+}

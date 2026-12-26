@@ -182,6 +182,13 @@ async function contextFor(browser, id, plan = "FREE") {
       }
       if (table === "my_plan") return reply(plan);
       if (table === "bia_test_posts") return reply(biaPosts);
+      if (table === "bia_delete_post" && plan === "ADM") {
+        const index = biaPosts.findIndex(
+          (x) => x.id === req.postDataJSON().p_post_id,
+        );
+        if (index >= 0) biaPosts.splice(index, 1);
+        return reply(index >= 0);
+      }
       if (table === "bia_campaign_admin" && plan === "ADM") {
         const args = req.postDataJSON();
         if (args.p_action === "save")
@@ -434,7 +441,7 @@ async function testClips(browser, root) {
 async function testBia(browser, root) {
   const adm = await contextFor(browser, ids.captain, "ADM");
   const p = adm.page;
-  const normal = await contextFor(browser, ids.captain);
+  const normal = await contextFor(browser, ids.captain, "PRO");
   try {
     await p.goto(root + "/painel");
     await p.getByRole("button", { name: "Bia IA", exact: true }).click();
@@ -494,6 +501,10 @@ async function testBia(browser, root) {
     const card = normal.page
       .locator("article.guide")
       .filter({ hasText: "Teste da Bia no navegador" });
+    assert.equal(
+      await card.getByRole("button", { name: "Excluir publicação" }).count(),
+      0,
+    );
     const photo = card.locator("img.biaPostPhoto");
     await photo.scrollIntoViewIfNeeded();
     await normal.page.waitForFunction(() => {
@@ -573,6 +584,29 @@ async function testBia(browser, root) {
     assert.notEqual(biaPosts.at(-1).caption, biaPosts.at(-2).caption);
     assert.equal(biaCfg.published_count, 0);
     assert.equal(biaCfg.enabled, false);
+    await p.getByText("Gerenciar publicações da Bia", { exact: true }).click();
+    const item = p
+      .locator(".biaManagedPost")
+      .filter({ hasText: biaPosts.at(-1).caption });
+    const countBeforeDelete = biaPosts.length;
+    await item.getByRole("button", { name: "Excluir publicação" }).click();
+    await item.getByRole("button", { name: "Cancelar" }).click();
+    assert.equal(biaPosts.length, countBeforeDelete);
+    await item.getByRole("button", { name: "Excluir publicação" }).click();
+    await item.getByRole("button", { name: "Confirmar exclusão" }).click();
+    await item.waitFor({ state: "detached" });
+    assert.equal(biaPosts.length, countBeforeDelete - 1);
+    assert.equal(biaCfg.published_count, 0);
+    await p.goto(root);
+    const feedBia = p
+      .locator("article.guide")
+      .filter({ hasText: biaPosts[0].caption });
+    await feedBia.getByRole("button", { name: "Excluir publicação" }).click();
+    await feedBia.getByRole("button", { name: "Confirmar exclusão" }).click();
+    await feedBia.waitFor({ state: "detached" });
+    assert.equal(biaPosts.length, countBeforeDelete - 2);
+    await p.goto(root + "/painel");
+    await p.getByRole("button", { name: "Bia IA", exact: true }).click();
     await p.getByRole("button", { name: "Limpar testes" }).click();
     await p.getByRole("button", { name: "Confirmar limpeza" }).click();
     await p
