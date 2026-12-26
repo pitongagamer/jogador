@@ -528,4 +528,183 @@ assert.equal((await sql("select * from push_claim()")).length, 0);
 console.log(
   "OK: integrated emoji to push queue, no duplicate signal or self alerts",
 );
+
+await login(users[0]);
+await sql(
+  "select public.bia_admin('save',true,24,array['Primeira antiga','Segunda antiga','Terceira antiga'],'photo')",
+);
+await sql("select public.bia_admin('publish')");
+await db.exec("reset role");
+const beforeBia = (await sql("select * from jogador.bia_settings"))[0];
+const beforePosts = await sql("select id,caption from public.bia_test_posts");
+await db.exec(fs.readFileSync("supabase/010_bia_campaigns.sql", "utf8"));
+const cfg0 = (await sql("select * from jogador.bia_settings"))[0];
+assert.equal(cfg0.interval_minutes, beforeBia.interval_hours * 60);
+assert.equal(cfg0.enabled, true);
+assert.equal(cfg0.enabled, beforeBia.enabled);
+assert.equal(cfg0.post_count, 3);
+assert.equal(cfg0.published_count, 1);
+assert.equal(cfg0.cursor_index, beforeBia.cursor_index);
+assert.equal(String(cfg0.next_run), String(beforeBia.next_run));
+assert.deepEqual(cfg0.captions, beforeBia.captions);
+assert.equal(
+  (
+    await sql(
+      "select jogador.bia_publish_due($1::timestamptz-interval '1 minute') ran",
+      [cfg0.next_run],
+    )
+  )[0].ran,
+  false,
+);
+assert.deepEqual(
+  await sql("select id,caption from public.bia_test_posts"),
+  beforePosts,
+);
+assert.equal(
+  (
+    await sql("select jogador.bia_publish_due($1::timestamptz) ran", [
+      cfg0.next_run,
+    ])
+  )[0].ran,
+  true,
+);
+const middle = (await sql("select * from jogador.bia_settings"))[0];
+assert.equal(middle.published_count, 2);
+assert.equal(
+  (
+    await sql("select jogador.bia_publish_due($1::timestamptz) ran", [
+      middle.next_run,
+    ])
+  )[0].ran,
+  true,
+);
+const migratedDone = (await sql("select * from jogador.bia_settings"))[0];
+assert.equal(migratedDone.enabled, false);
+assert.equal(migratedDone.published_count, 3);
+assert.equal(
+  (
+    await sql(
+      "select count(distinct caption)::int n from public.bia_test_posts where caption like '% antiga'",
+    )
+  )[0].n,
+  3,
+);
+const campaign = async (action) =>
+  (await sql("select public.bia_campaign_admin($1) as cfg", [action]))[0].cfg;
+const saveCampaign = async (
+  count,
+  random,
+  captions = null,
+  minutes = 5,
+  enabled = true,
+) =>
+  (
+    await sql(
+      "select public.bia_campaign_admin('save',$1,$2,$3,$4,$5,'photo') cfg",
+      [enabled, minutes, count, random, captions],
+    )
+  )[0].cfg;
+await login(users[1]);
+await assert.rejects(campaign("read"));
+await assert.rejects(saveCampaign(2, true));
+await login(users[0]);
+await assert.rejects(saveCampaign(3, false, ["Primeira", "Segunda"]));
+await assert.rejects(saveCampaign(2, false, ["Primeira", " primeira "]));
+await assert.rejects(saveCampaign(2, true, null, 4));
+let trial = await saveCampaign(2, false, ["Primeira", "Segunda"]);
+assert.equal(trial.published_count, 0);
+const manual = await campaign("publish");
+assert.equal(manual.published_count, 0);
+assert.equal(String(manual.next_run), String(trial.next_run));
+assert.equal(manual.manual_success, true);
+await db.exec("reset role");
+async function due() {
+  const r = (await sql("select next_run from jogador.bia_settings"))[0]
+    .next_run;
+  assert(r);
+  return (
+    await sql("select jogador.bia_publish_due($1::timestamptz) ran", [r])
+  )[0].ran;
+}
+assert.equal(await due(), true);
+await login(users[0]);
+assert.equal((await campaign("pause")).enabled, false);
+await db.exec("reset role");
+assert.equal(
+  (await sql("select jogador.bia_publish_due(now()+interval '1 day') ran"))[0]
+    .ran,
+  false,
+);
+await login(users[0]);
+assert.equal((await campaign("resume")).published_count, 1);
+await db.exec("reset role");
+assert.equal(await due(), true);
+await login(users[0]);
+trial = await campaign("read");
+assert.equal(trial.enabled, false);
+assert.equal(trial.published_count, 2);
+assert.equal(trial.stop_reason, "quota");
+await assert.rejects(campaign("resume"));
+await campaign("publish");
+assert.equal((await campaign("read")).enabled, false);
+await campaign("clear");
+let randomStart = await saveCampaign(35, true);
+assert.equal(randomStart.random_remaining, 800);
+await db.exec("reset role");
+for (let i = 0; i < 35; i++) assert.equal(await due(), true);
+assert.equal(
+  (await sql("select count(*)::int n from public.bia_test_posts"))[0].n,
+  30,
+);
+assert.equal(
+  (
+    await sql(
+      "select count(distinct caption)::int n from public.bia_test_posts",
+    )
+  )[0].n,
+  30,
+);
+assert.equal(
+  (
+    await sql(
+      "select count(*)::int n from jogador.bia_caption_history where digest in (select jogador.bia_text_digest(caption) from jogador.bia_caption_pool())",
+    )
+  )[0].n,
+  35,
+);
+await login(users[0]);
+await campaign("clear");
+randomStart = await saveCampaign(5, true);
+assert.equal(randomStart.random_remaining, 765);
+await db.exec("reset role");
+for (let i = 0; i < 5; i++) assert.equal(await due(), true);
+assert.equal(
+  (
+    await sql(
+      "select count(*)::int n from jogador.bia_caption_history where digest in (select jogador.bia_text_digest(caption) from jogador.bia_caption_pool())",
+    )
+  )[0].n,
+  40,
+);
+await login(users[0]);
+assert.equal((await campaign("read")).random_remaining, 760);
+// Fill the finite pool to one unused phrase to verify depletion behavior.
+await db.exec("reset role");
+await sql(`insert into jogador.bia_caption_history(digest)
+select jogador.bia_text_digest(caption) from jogador.bia_caption_pool() p
+where not exists(select 1 from jogador.bia_caption_history h where h.digest=jogador.bia_text_digest(p.caption))
+order by caption limit 759 on conflict do nothing`);
+await login(users[0]);
+await assert.rejects(saveCampaign(2, true));
+await saveCampaign(1, true);
+assert.equal((await campaign("publish")).manual_success, true);
+const depleted = await campaign("publish");
+assert.equal(depleted.manual_success, false);
+assert.equal(depleted.enabled, false);
+assert.equal(depleted.stop_reason, "exhausted");
+assert.equal(depleted.random_remaining, 0);
+console.log(
+  "OK: Bia campanhas preservam migração, quantidade, intervalo, pausa, teste manual, 40 frases inéditas após poda/limpeza, esgotamento",
+);
+
 await db.close();

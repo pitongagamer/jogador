@@ -113,6 +113,12 @@ const biaPosts = [];
 let biaCfg = {
   enabled: false,
   interval_hours: 24,
+  interval_minutes: 1440,
+  post_count: 1,
+  published_count: 0,
+  random_text: false,
+  random_remaining: 800,
+  preview_caption: "Exemplo de dica inédita",
   captions: ["Teste inicial"],
   media_kind: "photo",
   next_run: null,
@@ -176,26 +182,43 @@ async function contextFor(browser, id, plan = "FREE") {
       }
       if (table === "my_plan") return reply(plan);
       if (table === "bia_test_posts") return reply(biaPosts);
-      if (table === "bia_admin" && plan === "ADM") {
+      if (table === "bia_campaign_admin" && plan === "ADM") {
         const args = req.postDataJSON();
         if (args.p_action === "save")
           biaCfg = {
             ...biaCfg,
             enabled: args.p_enabled,
-            interval_hours: args.p_interval_hours,
-            captions: args.p_captions,
+            interval_minutes: args.p_interval_minutes,
+            post_count: args.p_post_count,
+            published_count: 0,
+            random_text: args.p_random_text,
+            captions: args.p_captions || biaCfg.captions,
             media_kind: args.p_media_kind,
             next_run: args.p_enabled
               ? new Date(Date.now() + 3600000).toISOString()
               : null,
           };
-        if (args.p_action === "publish")
+        if (args.p_action === "publish") {
+          biaCfg.manual_success = true;
+          const caption = biaCfg.random_text
+            ? "Dica inédita " + biaCfg.random_remaining--
+            : biaCfg.captions[0];
           biaPosts.push({
-            id: "test-bia",
-            caption: biaCfg.captions[0],
+            id: "test-bia-" + biaPosts.length,
+            caption,
             media_kind: biaCfg.media_kind,
+            manual_test: true,
             created: new Date().toISOString(),
           });
+        }
+        if (args.p_action === "pause") {
+          biaCfg.enabled = false;
+          biaCfg.next_run = null;
+        }
+        if (args.p_action === "resume") {
+          biaCfg.enabled = true;
+          biaCfg.next_run = new Date(Date.now() + 3600000).toISOString();
+        }
         if (args.p_action === "clear") {
           biaPosts.length = 0;
           biaCfg.enabled = false;
@@ -419,15 +442,48 @@ async function testBia(browser, root) {
       .getByRole("heading", { name: "Bia IA · Conteúdo de teste" })
       .waitFor();
     await p.getByLabel("Ativar postagem automática").check();
-    await p.getByLabel("Intervalo (horas)").fill("4");
+    await p.getByLabel("Intervalo", { exact: true }).fill("4");
+    await p.getByLabel("Quantidade de publicações").fill("2");
+    assert.equal(
+      await p.getByRole("button", { name: "Salvar configuração" }).isDisabled(),
+      true,
+    );
+    await p.getByLabel("Quantidade de publicações").fill("1");
     await p
       .getByLabel("Legendas (uma por linha, máximo 12)")
       .fill("Teste da Bia no navegador");
     await p.getByRole("button", { name: "Salvar configuração" }).click();
     await p.getByText("Configuração salva.").waitFor();
-    assert.equal(biaCfg.interval_hours, 4);
+    assert.equal(biaCfg.interval_minutes, 240);
+    assert.equal(biaCfg.post_count, 1);
     await p.getByRole("button", { name: "Publicar teste agora" }).click();
     await p.getByText("Publicação de teste criada!").waitFor();
+    await normal.page.addInitScript(() => {
+      window.biaSpeechEvents = [];
+      Object.defineProperty(window, "SpeechSynthesisUtterance", {
+        value: function (text) {
+          this.text = text;
+        },
+      });
+      Object.defineProperty(window, "speechSynthesis", {
+        value: {
+          getVoices: () => [
+            { lang: "pt-BR", name: "Maria", localService: true },
+          ],
+          speak(u) {
+            window.biaSpeechEvents.push([
+              "speak",
+              u.text,
+              u.lang,
+              u.voice?.name,
+            ]);
+          },
+          cancel() {
+            window.biaSpeechEvents.push(["cancel"]);
+          },
+        },
+      });
+    });
     await normal.page.goto(root);
     await normal.page
       .getByText("Teste da Bia no navegador", { exact: true })
@@ -435,9 +491,23 @@ async function testBia(browser, root) {
     await normal.page
       .getByText("Personagem IA · Publicação de teste")
       .waitFor();
+    const card = normal.page
+      .locator("article.guide")
+      .filter({ hasText: "Teste da Bia no navegador" });
+    await card.getByRole("button", { name: "Ouvir a Bia" }).click();
+    assert.deepEqual(
+      await normal.page.evaluate(() => window.biaSpeechEvents[0]),
+      ["speak", "Teste da Bia no navegador", "pt-BR", "Maria"],
+    );
+    await card.getByRole("button", { name: "Parar áudio da Bia" }).click();
+    await card.getByRole("button", { name: "Ouvir a Bia" }).click();
     await normal.page
       .getByRole("button", { name: "Seguindo", exact: true })
       .click();
+    assert.deepEqual(
+      await normal.page.evaluate(() => window.biaSpeechEvents.map((e) => e[0])),
+      ["speak", "cancel", "speak", "cancel"],
+    );
     assert.equal(
       await normal.page
         .getByText("Teste da Bia no navegador", { exact: true })
@@ -454,6 +524,25 @@ async function testBia(browser, root) {
         .count(),
       0,
     );
+    await p.getByRole("button", { name: "Pausar campanha" }).click();
+    await p.getByText("Campanha pausada.").waitFor();
+    await p.getByLabel("Texto aleatório, sem repetir").check();
+    await p.getByLabel("Quantidade de publicações").fill("4");
+    await p.getByLabel("Unidade do intervalo").selectOption("minutes");
+    await p.getByLabel("Intervalo", { exact: true }).fill("5");
+    await p.getByRole("button", { name: "Salvar configuração" }).click();
+    await p.getByText("Configuração salva.").waitFor();
+    assert.equal(biaCfg.post_count, 4);
+    assert.equal(biaCfg.interval_minutes, 5);
+    assert.equal(biaCfg.random_text, true);
+    assert.equal(biaCfg.enabled, false);
+    await p.getByRole("button", { name: "Publicar teste agora" }).click();
+    await p.getByText("Publicação de teste criada!").waitFor();
+    await p.getByRole("button", { name: "Publicar teste agora" }).click();
+    await p.getByText("Publicação de teste criada!").waitFor();
+    assert.notEqual(biaPosts.at(-1).caption, biaPosts.at(-2).caption);
+    assert.equal(biaCfg.published_count, 0);
+    assert.equal(biaCfg.enabled, false);
     await p.getByRole("button", { name: "Limpar testes" }).click();
     await p.getByRole("button", { name: "Confirmar limpeza" }).click();
     await p

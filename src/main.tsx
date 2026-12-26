@@ -2207,13 +2207,11 @@ function MediaFeed({ post: p, pending = false, clip }: any) {
                   .update({ kind })
                   .eq("actor", c.uid)
                   .eq("post", p.id)
-              : db
-                  .from("post_likes")
-                  .insert({
-                    actor: c.uid,
-                    post: p.id,
-                    ...(kind === "heart" ? {} : { kind }),
-                  }),
+              : db.from("post_likes").insert({
+                  actor: c.uid,
+                  post: p.id,
+                  ...(kind === "heart" ? {} : { kind }),
+                }),
         ),
       false,
     );
@@ -2605,6 +2603,113 @@ const hosts = [
     body: "Procure atletas disponíveis na sua cidade. Confira o cachê na ficha e, se você for capitão, envie uma proposta com data e condições da partida.",
   },
 ];
+let currentBiaSpeech: SpeechSynthesisUtterance | null = null;
+let stopCurrentBiaSpeech: (() => void) | null = null;
+function BiaVoice({ text }: { text: string }) {
+  const supported =
+    typeof window !== "undefined" &&
+    "speechSynthesis" in window &&
+    "SpeechSynthesisUtterance" in window;
+  const [speaking, setSpeaking] = state(false);
+  const [unavailable, setUnavailable] = state(false);
+  const current = React.useRef<SpeechSynthesisUtterance | null>(null);
+  function stop() {
+    const own = current.current;
+    current.current = null;
+    if (own && currentBiaSpeech === own) {
+      currentBiaSpeech = null;
+      stopCurrentBiaSpeech = null;
+      window.speechSynthesis.cancel();
+    }
+    setSpeaking(false);
+  }
+  effect(() => {
+    const hide = () => {
+      if (document.hidden) stop();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      const own = current.current;
+      current.current = null;
+      if (own && currentBiaSpeech === own) {
+        currentBiaSpeech = null;
+        stopCurrentBiaSpeech = null;
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [text]);
+  function play() {
+    if (!supported) return;
+    if (speaking) {
+      stop();
+      return;
+    }
+    try {
+      stopCurrentBiaSpeech?.();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = "pt-BR";
+      const pt = window.speechSynthesis
+        .getVoices()
+        .filter((v) => /^pt[-_]br$/i.test(v.lang));
+      const female = (v: SpeechSynthesisVoice) =>
+        /francisca|luciana|maria|fernanda|female|joana|helena/i.test(v.name);
+      const voice =
+        pt.find((v) => v.localService && female(v)) ||
+        pt.find((v) => v.localService) ||
+        pt.find(female) ||
+        pt[0];
+      if (voice) utter.voice = voice;
+      function finished() {
+        if (currentBiaSpeech === utter) {
+          currentBiaSpeech = null;
+          stopCurrentBiaSpeech = null;
+        }
+        if (current.current === utter) {
+          current.current = null;
+          setSpeaking(false);
+        }
+      }
+      utter.onend = finished;
+      utter.onerror = () => {
+        const active = current.current === utter;
+        finished();
+        if (active) setUnavailable(true);
+      };
+      current.current = utter;
+      currentBiaSpeech = utter;
+      stopCurrentBiaSpeech = stop;
+      setUnavailable(false);
+      setSpeaking(true);
+      window.speechSynthesis.speak(utter);
+    } catch {
+      stop();
+      setUnavailable(true);
+    }
+  }
+  if (!supported)
+    return (
+      <small>Áudio indisponível neste navegador. Leia a legenda acima.</small>
+    );
+  return (
+    <div className="row biaVoice">
+      <button
+        className="btn"
+        type="button"
+        aria-pressed={speaking}
+        onClick={play}
+      >
+        {speaking ? "Parar áudio da Bia" : "Ouvir a Bia"}
+      </button>
+      <small>
+        {unavailable
+          ? "Não foi possível reproduzir; leia a legenda."
+          : "Voz sintetizada no dispositivo"}
+      </small>
+    </div>
+  );
+}
+
 function Guide({ index, video }: { index: number; video: boolean }) {
   const host = hosts[index],
     ref = React.useRef<HTMLVideoElement>(null);
@@ -2650,6 +2755,7 @@ function Guide({ index, video }: { index: number; video: boolean }) {
       <div className="guideText">
         <h3>{video ? host.title : host.post}</h3>
         <p>{video ? host.tip : host.body}</p>
+        {host.id === "bia" && <BiaVoice text={video ? host.tip : host.body} />}
         <a href={host.path}>
           {host.action} <ArrowRight size={17} />
         </a>
@@ -2670,7 +2776,7 @@ function BiaTestFeed() {
       read(
         db
           .from("bia_test_posts")
-          .select("id,caption,media_kind,created")
+          .select("*")
           .order("created", { ascending: false })
           .limit(3),
       ),
@@ -2708,7 +2814,11 @@ function BiaTestFeed() {
           )}
           <div className="guideText">
             <p>{post.caption}</p>
-            <small>{new Date(post.created).toLocaleString("pt-BR")}</small>
+            <BiaVoice text={post.caption} />
+            <small>
+              {post.manual_test ? "Teste manual · " : ""}
+              {new Date(post.created).toLocaleString("pt-BR")}
+            </small>
           </div>
         </article>
       ))}
@@ -4350,67 +4460,111 @@ function RecordEditor({ m, contract }: any) {
   );
 }
 function BiaAdmin() {
+  const c = ctx();
   const [config, setConfig] = state<Row | null>(null),
     [enabled, setEnabled] = state(false),
-    [interval, setIntervalHours] = state(24),
+    [interval, setIntervalValue] = state(24),
+    [unit, setUnit] = state("hours"),
+    [count, setCount] = state(3),
+    [randomText, setRandomText] = state(false),
     [captions, setCaptions] = state(""),
     [media, setMedia] = state("photo"),
     [busy, setBusy] = state(false),
     [notice, setNotice] = state(""),
     [error, setError] = state(false),
     [confirmClear, setConfirmClear] = state(false);
-  const c = ctx();
+  const actionRef = React.useRef(false);
+  const messages = captions
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const intervalMinutes = interval * (unit === "hours" ? 60 : 1);
+  const unique = new Set(
+    messages.map((x) => x.replace(/\s+/g, " ").toLocaleLowerCase("pt-BR")),
+  ).size;
+  const validManual =
+    messages.length >= count &&
+    messages.length <= 12 &&
+    unique === messages.length &&
+    messages.every((x) => x.length <= 1000);
+  const remaining = config
+    ? Math.max(0, config.post_count - config.published_count)
+    : 0;
   function loadConfig(row: Row) {
-    if (!row) throw new Error("Configuração indisponível");
+    if (!row) throw Error("Configuração indisponível");
     setConfig(row);
     setEnabled(row.enabled);
-    setIntervalHours(row.interval_hours);
+    setUnit(row.interval_minutes % 60 === 0 ? "hours" : "minutes");
+    setIntervalValue(
+      row.interval_minutes % 60 === 0
+        ? row.interval_minutes / 60
+        : row.interval_minutes,
+    );
+    setCount(row.post_count);
+    setRandomText(row.random_text);
     setCaptions(row.captions.join("\n"));
     setMedia(row.media_kind);
   }
   effect(() => {
     if (c.plan !== "ADM") return;
     let active = true;
-    setError(false);
-    read(db.rpc("bia_admin", { p_action: "read" }))
+    read(db.rpc("bia_campaign_admin", { p_action: "read" }))
       .then((row) => {
         if (active) loadConfig(row);
       })
       .catch(() => {
         if (active) setError(true);
       });
+    // Refresh only saved status; do not overwrite unsaved form edits.
+    const timer = setInterval(() => {
+      if (!actionRef.current)
+        read(db.rpc("bia_campaign_admin", { p_action: "read" }))
+          .then((row) => {
+            if (active && row && !actionRef.current) setConfig(row);
+          })
+          .catch(() => {});
+    }, 30000);
     return () => {
       active = false;
+      clearInterval(timer);
     };
   }, [c.uid, c.plan]);
   async function act(action: string) {
-    if (busy || c.plan !== "ADM") return;
+    if (actionRef.current || c.plan !== "ADM") return;
+    actionRef.current = true;
     setBusy(true);
     setNotice("");
     try {
-      const messages = captions
-        .split("\n")
-        .map((x) => x.trim())
-        .filter(Boolean);
-      if (
-        action === "save" &&
-        (messages.length < 1 ||
-          messages.length > 12 ||
-          messages.some((x) => x.length > 1000))
-      ) {
-        throw new Error(
-          "Informe de 1 a 12 legendas, de até 1000 caracteres cada.",
-        );
+      if (action === "save") {
+        if (
+          !Number.isInteger(intervalMinutes) ||
+          intervalMinutes < 5 ||
+          intervalMinutes > 10080 ||
+          !Number.isInteger(count) ||
+          count < 1 ||
+          count > 100
+        )
+          throw Error(
+            "Escolha de 1 a 100 publicações e intervalo de 5 minutos a 7 dias.",
+          );
+        if (!randomText && !validManual)
+          throw Error(
+            "Informe legendas diferentes, uma por publicação (até 12).",
+          );
+        if (randomText && count > (config?.random_remaining || 0))
+          throw Error("Não há textos inéditos suficientes.");
       }
       const row = await read(
         db.rpc(
-          "bia_admin",
+          "bia_campaign_admin",
           action === "save"
             ? {
                 p_action: action,
                 p_enabled: enabled,
-                p_interval_hours: interval,
-                p_captions: messages,
+                p_interval_minutes: intervalMinutes,
+                p_post_count: count,
+                p_random_text: randomText,
+                p_captions: randomText ? null : messages,
                 p_media_kind: media,
               }
             : { p_action: action },
@@ -4421,17 +4575,31 @@ function BiaAdmin() {
         action === "save"
           ? "Configuração salva."
           : action === "publish"
-            ? "Publicação de teste criada!"
-            : "Testes da Bia apagados e automação desativada.",
+            ? row.manual_success
+              ? "Publicação de teste criada!"
+              : "Textos inéditos esgotados; não houve publicação."
+            : action === "pause"
+              ? "Campanha pausada."
+              : action === "resume"
+                ? "Campanha retomada."
+                : "Testes da Bia apagados e automação desativada.",
       );
       setConfirmClear(false);
     } catch (e: any) {
       setNotice(e?.message || "Não foi possível concluir a ação.");
     } finally {
+      actionRef.current = false;
       setBusy(false);
     }
   }
   if (c.plan !== "ADM") return null;
+  const stateLabel = config?.enabled
+    ? "Ativa"
+    : config?.stop_reason === "quota"
+      ? "Concluída"
+      : config?.stop_reason === "exhausted"
+        ? "Textos inéditos esgotados"
+        : "Desativada";
   return (
     <section className="biaAdmin">
       <div className="row">
@@ -4443,7 +4611,7 @@ function BiaAdmin() {
       </div>
       {error ? (
         <p role="alert">
-          Automação indisponível. Aplique a migração 006 antes de gerenciar a
+          Automação indisponível. Aplique a migração 010 antes de gerenciar a
           Bia.
         </p>
       ) : !config ? (
@@ -4451,8 +4619,8 @@ function BiaAdmin() {
       ) : (
         <>
           <p>
-            Agende legendas e mídia para o feed Para você. A publicação é
-            marcada como teste e não usa créditos de IA.
+            Crie uma campanha com quantidade e intervalo definidos. As
+            publicações são marcadas como teste e não usam créditos de IA.
           </p>
           <form
             onSubmit={(e) => {
@@ -4469,17 +4637,47 @@ function BiaAdmin() {
               Ativar postagem automática
             </label>
             <label>
-              Intervalo (horas)
+              Quantidade de publicações
               <input
-                aria-label="Intervalo (horas)"
                 type="number"
                 required
                 min={1}
-                max={168}
+                max={100}
                 step={1}
-                value={interval}
-                onChange={(e) => setIntervalHours(Number(e.target.value))}
+                value={count}
+                onChange={(e) => setCount(Number(e.target.value))}
               />
+            </label>
+            <label>
+              Intervalo
+              <input
+                aria-label="Intervalo"
+                type="number"
+                min={unit === "hours" ? 1 : 5}
+                max={unit === "hours" ? 168 : 10080}
+                step={1}
+                required
+                value={interval}
+                onChange={(e) => setIntervalValue(Number(e.target.value))}
+              />
+            </label>
+            <label>
+              Unidade do intervalo
+              <select
+                value={unit}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setUnit(next);
+                  setIntervalValue(
+                    next === "minutes"
+                      ? Math.max(5, interval * 60)
+                      : Math.max(1, Math.ceil(interval / 60)),
+                  );
+                }}
+              >
+                <option value="minutes">Minutos</option>
+                <option value="hours">Horas</option>
+              </select>
             </label>
             <label>
               Mídia
@@ -4488,22 +4686,61 @@ function BiaAdmin() {
                 <option value="video">Vídeo tutorial da Bia</option>
               </select>
             </label>
-            <label>
-              Legendas (uma por linha, máximo 12)
-              <textarea
-                rows={6}
-                value={captions}
-                onChange={(e) => setCaptions(e.target.value)}
-                required
-                maxLength={12012}
-              />
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={randomText}
+                onChange={(e) => setRandomText(e.target.checked)}
+              />{" "}
+              Texto aleatório, sem repetir
             </label>
-            <button type="submit" className="btn green" disabled={busy}>
+            {randomText ? (
+              <small>
+                {config.random_remaining} combinações inéditas disponíveis. O
+                conteúdo tem dicas de futebol e do Jogador.
+              </small>
+            ) : (
+              <>
+                <label>
+                  Legendas (uma por linha, máximo 12)
+                  <textarea
+                    rows={6}
+                    value={captions}
+                    onChange={(e) => setCaptions(e.target.value)}
+                    required
+                    maxLength={12012}
+                  />
+                </label>
+                {!validManual && (
+                  <small role="alert">
+                    Adicione uma legenda diferente para cada publicação (máximo
+                    12).
+                  </small>
+                )}
+              </>
+            )}
+            <button
+              type="submit"
+              className="btn green"
+              disabled={
+                busy ||
+                (!randomText && !validManual) ||
+                (randomText && count > config.random_remaining)
+              }
+            >
               Salvar configuração
             </button>
+            <small>
+              Salvar inicia uma nova campanha com os parâmetros acima. Use
+              Pausar ou Retomar para manter a contagem da campanha atual.
+            </small>
           </form>
           <details>
-            <summary>Prévia da primeira legenda</summary>
+            <summary>
+              {randomText
+                ? "Exemplo de texto aleatório"
+                : "Prévia da primeira legenda"}
+            </summary>
             <article className="guide">
               <div className="row">
                 <img src="/campo/bia.webp" alt="" />
@@ -4530,34 +4767,54 @@ function BiaAdmin() {
               )}
               <div className="guideText">
                 <p>
-                  {captions
-                    .split("\n")
-                    .map((x) => x.trim())
-                    .find(Boolean) || "Escreva uma legenda para testar."}
+                  {randomText
+                    ? config.preview_caption || "Sem textos inéditos."
+                    : messages[0] || "Escreva uma legenda para testar."}
                 </p>
               </div>
             </article>
           </details>
           <small role="status">
-            Status salvo: {config.enabled ? "Ativa" : "Desativada"}. Próxima:{" "}
+            Status salvo: {stateLabel}. Publicadas: {config.published_count} de{" "}
+            {config.post_count}. Restam: {remaining}. Próxima:{" "}
             {config.next_run
               ? new Date(config.next_run).toLocaleString("pt-BR")
               : "Sem agenda"}
-            . Última:{" "}
+            . Última automática:{" "}
             {config.last_run
               ? new Date(config.last_run).toLocaleString("pt-BR")
               : "Nenhuma"}
             .
           </small>
           <small>
-            O agendamento depende da tarefa Supabase Cron. Salve os ajustes
-            antes de publicar o teste.
+            A tarefa Cron verifica a cada 5 minutos. Teste manual usa a
+            configuração salva e não altera a quantidade, o horário ou a
+            ativação da campanha.
           </small>
           <div className="row">
+            {config.enabled ? (
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() => act("pause")}
+              >
+                Pausar campanha
+              </button>
+            ) : (
+              <button
+                className="btn"
+                disabled={busy || remaining === 0}
+                onClick={() => act("resume")}
+              >
+                Retomar campanha
+              </button>
+            )}
             <button
               className="btn"
               type="button"
-              disabled={busy}
+              disabled={
+                busy || (config.random_text && config.random_remaining === 0)
+              }
               onClick={() => act("publish")}
             >
               Publicar teste agora
@@ -4575,7 +4832,8 @@ function BiaAdmin() {
             <div role="alert">
               <p>
                 Remover todas as publicações de teste da Bia e desligar o
-                agendamento? Os posts dos atletas não serão alterados.
+                agendamento? O histórico de textos inéditos e os posts dos
+                atletas não serão alterados.
               </p>
               <button disabled={busy} onClick={() => act("clear")}>
                 Confirmar limpeza
