@@ -1,0 +1,179 @@
+.instaShareDialog {
+  color: #e9f4ec;
+  background: #101817;
+  border: 1px solid #36534a;
+  border-radius: 20px;
+  width: min(92vw, 580px);
+  max-height: min(92vh, 880px);
+  overflow: auto;
+  padding: 0;
+  box-shadow: 0 20px 90px #0009;
+}
+.instaShareDialog::backdrop {
+  background: #000b;
+  backdrop-filter: blur(4px);
+}
+.instaShareDialog header {
+  position: sticky;
+  top: 0;
+  background: #101817;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 22px;
+  border-bottom: 1px solid #354a3f;
+  z-index: 2;
+}
+.instaShareDialog header h2 {
+  font-size: 24px;
+  color: #f4fff7;
+  margin: 6px 0 0;
+}
+.instaShareDialog header button {
+  color: #fff;
+  background: #21322c;
+  border-radius: 12px;
+  align-self: flex-start;
+  padding: 8px;
+  border: 1px solid #36534a;
+}
+.instaShareKicker {
+  color: #b6fa40;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 1.2px;
+}
+.instaShareContent {
+  padding: 16px 22px 24px;
+  display: grid;
+  gap: 14px;
+}
+.instaShareContent p {
+  margin: 0;
+  color: #d7e2d9;
+  line-height: 1.48;
+}
+.instaShareContent label {
+  display: grid;
+  gap: 8px;
+  color: #d7e2d9;
+  font-weight: 600;
+}
+.instaShareContent select {
+  background: #21322c;
+  color: #fff;
+  padding: 10px;
+  border: 1px solid #45645b;
+  border-radius: 10px;
+}
+.instaShareFormats,
+.instaShareActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.instaShareFormats button,
+.instaShareActions button,
+.instaShareDownload {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #20382e;
+  color: #e9f4ec;
+  border: 1px solid #48695b;
+  border-radius: 10px;
+  padding: 10px 13px;
+  font-weight: 700;
+  justify-content: center;
+  text-decoration: none;
+}
+.instaShareFormats button[aria-pressed="true"],
+.instaShareDownload {
+  background: #b6fa40;
+  color: #152819;
+  border-color: #b6fa40;
+}
+.instaShareActions button:disabled {
+  opacity: 0.55;
+}
+.instaSharePreview {
+  margin: auto;
+  display: grid;
+  place-items: center;
+  background: #1b2d24;
+  border-radius: 14px;
+  width: min(100%, 248px);
+  aspect-ratio: 9/16;
+  overflow: hidden;
+  border: 1px solid #53765f;
+}
+.instaSharePreview.feed {
+  aspect-ratio: 4/5;
+  width: min(100%, 310px);
+}
+.instaSharePreview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.instaSharePreview span {
+  padding: 10px;
+  text-align: center;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+.instaShareWarning {
+  font-size: 13px;
+  color: #fbcf72 !important;
+}
+.instaShareContent .instaShareHow {
+  font-size: 13px;
+  color: #bccfc0;
+}
+.instaShareLink {
+  color: #b6fa40;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.instaShareTrigger:focus-visible,
+.instaShareDialog button:focus-visible,
+.instaShareDialog a:focus-visible,
+.instaShareDialog select:focus-visible {
+  outline: 2px solid #f4fff7;
+  outline-offset: 3px;
+}
+@media (max-width: 470px) {
+  .instaShareDialog header {
+    padding: 16px;
+  }
+  .instaShareDialog header h2 {
+    font-size: 21px;
+  }
+  .instaShareContent {
+    padding: 14px 16px 18px;
+  }
+  .instaSharePreview {
+    width: min(100%, 215px);
+  }
+  .instaSharePreview.feed {
+    width: min(100%, 235px);
+  }
+  .instaShareActions > * {
+    flex: 1 1 auto;
+  }
+}
+.post > .instaShareTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  justify-content: center;
+  background: #f1f8ee;
+  border: 1px solid #dce9d5;
+  color: #24502c;
+  border-radius: 10px;
+  font-weight: 700;
+  min-height: 42px;
+  padding: 8px 14px;
+  margin: 0 0 6px;
+}

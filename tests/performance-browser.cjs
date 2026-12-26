@@ -23,6 +23,7 @@ const base = {
   following: 0,
   followers: 0,
   worth: 1200,
+  market_unlocked: true,
 };
 const athletes = [
   { ...base, id: uid, name: "Capitão Teste", username: "capitao" },

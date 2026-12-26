@@ -34,6 +34,7 @@ const { chromium } = require("playwright");
       city: "Tatuí",
       fee_cents: 0,
       worth: 3000,
+      market_unlocked: true,
     },
     {
       ...base,
@@ -43,6 +44,7 @@ const { chromium } = require("playwright");
       city: "Boituva",
       fee_cents: 10000,
       worth: 2000,
+      market_unlocked: true,
     },
     {
       ...base,
@@ -52,6 +54,7 @@ const { chromium } = require("playwright");
       city: "Sorocaba",
       fee_cents: null,
       worth: 4000,
+      market_unlocked: true,
     },
     {
       ...base,
@@ -61,6 +64,7 @@ const { chromium } = require("playwright");
       city: "Campinas",
       fee_cents: 10000,
       worth: 5000,
+      market_unlocked: true,
     },
   ];
   try {

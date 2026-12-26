@@ -34,6 +34,7 @@ const profiles = [
     name: "Capitão Teste",
     city: "Tatuí",
     fee_cents: 0,
+    market_unlocked: true,
   },
   {
     ...base,
@@ -42,6 +43,8 @@ const profiles = [
     name: "Atleta Teste",
     city: "Boituva",
     fee_cents: 8000,
+    worth: null,
+    market_unlocked: false,
   },
 ];
 const teams = [
@@ -110,6 +113,8 @@ function fakeSession(id) {
   };
 }
 const biaPosts = [];
+const storyPosts = [],
+  storyViews = [];
 let biaCfg = {
   enabled: false,
   interval_hours: 24,
@@ -174,6 +179,22 @@ async function contextFor(browser, id, plan = "FREE") {
           body: smallPng,
         });
       if (
+        url.pathname.includes("/storage/v1/object/sign/") &&
+        req.method() === "POST"
+      )
+        return reply({
+          signedURL: "/object/sign/stories/mock.png?token=fixture",
+        });
+      if (
+        url.pathname.includes("/storage/v1/object/sign/") &&
+        req.method() === "GET"
+      )
+        return route.fulfill({
+          status: 200,
+          contentType: "image/png",
+          body: smallPng,
+        });
+      if (
         url.pathname.includes("/storage/v1/object/") &&
         req.method() === "POST"
       ) {
@@ -181,6 +202,38 @@ async function contextFor(browser, id, plan = "FREE") {
         return reply({ Key: url.pathname.split("/storage/v1/object/")[1] });
       }
       if (table === "my_plan") return reply(plan);
+      if (table === "stories") {
+        if (req.method() === "POST") {
+          storyPosts.push({
+            ...req.postDataJSON(),
+            id: "55555555-5555-4555-8555-555555555555",
+            created: new Date().toISOString(),
+            expires_at: new Date(Date.now() + 86400000).toISOString(),
+          });
+          return reply(null);
+        }
+        if (req.method() === "DELETE") {
+          const index = storyPosts.findIndex(
+            (s) => "eq." + s.id === url.searchParams.get("id"),
+          );
+          if (index >= 0) storyPosts.splice(index, 1);
+          return reply(null);
+        }
+        return reply(storyPosts);
+      }
+      if (table === "story_views") {
+        if (req.method() === "POST") {
+          storyViews.push(req.postDataJSON());
+          return reply(null);
+        }
+        return reply(
+          storyViews.filter(
+            (v) =>
+              !url.searchParams.get("viewer") ||
+              "eq." + v.viewer === url.searchParams.get("viewer"),
+          ),
+        );
+      }
       if (table === "bia_test_posts") return reply(biaPosts);
       if (table === "bia_delete_post" && plan === "ADM") {
         const index = biaPosts.findIndex(
@@ -438,6 +491,61 @@ async function testClips(browser, root) {
     await p.close();
   }
 }
+async function testStoryIntegration(browser, root) {
+  const cap = await contextFor(browser, ids.captain);
+  const p = cap.page;
+  const viewer = await contextFor(browser, ids.athlete);
+  try {
+    await p.goto(root);
+    await p.getByRole("button", { name: "Criar story" }).click();
+    await p.getByRole("heading", { name: "Novo story" }).waitFor();
+    await p.getByRole("button", { name: "Feed", exact: true }).click();
+    await p.getByRole("heading", { name: "Nova publicação" }).waitFor();
+    await p.getByRole("button", { name: "Story", exact: true }).click();
+    await p.getByRole("heading", { name: "Novo story" }).waitFor();
+    await p.getByLabel("Foto ou vídeo do story").setInputFiles({
+      name: "story.png",
+      mimeType: "image/png",
+      buffer: smallPng,
+    });
+    await p.getByLabel("Legenda do Story").fill("Treino com @at");
+    await p
+      .getByRole("group", { name: "Sugestões de menção" })
+      .getByRole("button", { name: /Atleta Teste/ })
+      .click();
+    await p
+      .getByRole("button", { name: "Publicar story", exact: true })
+      .click();
+    await p
+      .getByRole("button", { name: "Ver stories de Capitão Teste" })
+      .waitFor();
+    assert.equal(storyPosts.length, 1);
+    assert.equal(storyPosts[0].caption, "Treino com @atleta");
+    assert.equal(storyPosts[0].audience, "public");
+    assert.equal(posts.length, 0);
+    await viewer.page.goto(root);
+    await viewer.page
+      .getByRole("button", { name: "Ver stories de Capitão Teste" })
+      .click();
+    await viewer.page
+      .getByRole("link", { name: "@atleta", exact: true })
+      .waitFor();
+    assert.equal(
+      await viewer.page
+        .getByRole("link", { name: "@atleta", exact: true })
+        .getAttribute("href"),
+      "/atleta/atleta",
+    );
+    await viewer.page.close();
+    await p.close();
+  } finally {
+    await cap.page.close().catch(() => {});
+    await viewer.page.close().catch(() => {});
+    storyPosts.length = 0;
+    storyViews.length = 0;
+    uploads.length = 0;
+  }
+}
 async function testBia(browser, root) {
   const adm = await contextFor(browser, ids.captain, "ADM");
   const p = adm.page;
@@ -633,6 +741,7 @@ async function testBia(browser, root) {
   const browser = await chromium.launch(launch);
   const root = process.env.JOGADOR_TEST_URL || "http://127.0.0.1:4173";
   try {
+    await testStoryIntegration(browser, root);
     await testBia(browser, root);
     await testClips(browser, root);
     const cap = await contextFor(browser, ids.captain);
@@ -684,19 +793,48 @@ async function testBia(browser, root) {
       await p.locator(".mediaOrder").first().innerText(),
       /1\. segunda\.png/,
     );
-    await p.locator("main form select").nth(1).selectOption("square");
-    await p.locator("main form select").nth(2).selectOption("Vibrante");
+    for (const removed of ["Enquadramento", "Filtro", "Marcar time"])
+      assert.equal(await p.getByLabel(removed, { exact: true }).count(), 0);
+    assert.equal(
+      await p.getByRole("button", { name: "Feed", exact: true }).count(),
+      1,
+    );
+    assert.equal(
+      await p.getByRole("button", { name: "Story", exact: true }).count(),
+      1,
+    );
     await p
       .getByPlaceholder("Ex.: Golaço no último minuto")
       .fill("Treino de hoje");
+    const legend = p.getByLabel("Legenda da publicação");
+    await legend.fill("Publicação fictícia do time @at");
     await p
-      .getByLabel("Legenda da publicação")
-      .fill("Publicação fictícia do time");
+      .getByRole("group", { name: "Sugestões de menção" })
+      .getByRole("button", { name: /Atleta Teste/ })
+      .click();
+    await p.getByRole("button", { name: "Mencionar jogador ou time" }).click();
+    await p
+      .getByRole("group", { name: "Sugestões de menção" })
+      .getByRole("button", { name: /União Teste/ })
+      .click();
+    assert.equal(
+      await legend.inputValue(),
+      "Publicação fictícia do time @atleta @time:uniao-teste ",
+    );
     await p
       .locator("main")
       .getByRole("button", { name: "Publicar", exact: true })
       .click();
-    await p.getByText("Publicação fictícia do time", { exact: true }).waitFor();
+    await p
+      .locator("main .post")
+      .first()
+      .getByRole("link", { name: "@atleta", exact: true })
+      .waitFor();
+    await p
+      .locator("main .post")
+      .first()
+      .getByRole("link", { name: "@uniao-teste", exact: true })
+      .waitFor();
     assert.equal(posts.length, 1);
     assert.equal(posts[0].publisher, ids.team);
     assert.equal(posts[0].slides.length, 1);
@@ -712,7 +850,8 @@ async function testBia(browser, root) {
       .locator(".slideDots [aria-current=true][aria-label='Ver mídia 2']")
       .waitFor();
     await p.getByLabel("Ver mídia 1").click();
-    assert.equal(posts[0].design.filter, "Vibrante");
+    assert.equal(posts[0].design.filter, "Original");
+    assert.equal(posts[0].design.ratio, "original");
     assert.equal(uploads.length, 2);
     await p
       .locator("main")
@@ -721,7 +860,7 @@ async function testBia(browser, root) {
     await p.getByRole("heading", { name: "Editar publicação" }).waitFor();
     assert.equal(
       await p.getByLabel("Legenda da publicação").inputValue(),
-      "Publicação fictícia do time",
+      "Publicação fictícia do time @atleta @time:uniao-teste ",
     );
     await p.getByLabel("Legenda da publicação").fill("Legenda corrigida");
     await p.getByRole("button", { name: "Salvar alterações" }).click();

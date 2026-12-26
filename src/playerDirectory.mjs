@@ -103,11 +103,11 @@ export function filterPlayers(players, filters, cities, memberships, teams) {
   }
   const compare = (a, b) => {
     const num = (key) => number(b.p, key) - number(a.p, key);
+    const market = () =>
+      Number(a.p.worth == null) - Number(b.p.worth == null) || num("worth");
     switch (filters.sort) {
       case "distance":
-        return (
-          (a.distance ?? Infinity) - (b.distance ?? Infinity) || num("worth")
-        );
+        return (a.distance ?? Infinity) - (b.distance ?? Infinity) || market();
       case "age":
         return number(a.p, "age") - number(b.p, "age");
       case "goals":
@@ -121,7 +121,7 @@ export function filterPlayers(players, filters, cities, memberships, teams) {
       case "name":
         return a.p.name.localeCompare(b.p.name, "pt-BR");
       default:
-        return num("worth");
+        return market();
     }
   };
   rows.sort(

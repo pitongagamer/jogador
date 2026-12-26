@@ -1,3 +1,7 @@
+import CareerHistory from "./CareerHistory";
+import { StoryComposer, StoriesBar } from "./Stories";
+import InstagramShare from "./InstagramShare";
+import { MentionEditor, MentionText } from "./Mentions";
 import PushSettings, { signOutWithPush } from "./PushSettings";
 import { AuthScreen } from "./AuthScreen";
 import { safeReturnPath } from "./authPolicy.mjs";
@@ -28,6 +32,8 @@ import {
   Bell,
   ArrowUpRight,
   LogOut,
+  LockKeyhole,
+  History,
   Search,
   ArrowRight,
   Bookmark,
@@ -92,6 +98,38 @@ const feeLabel = (x: number | null | undefined) =>
           currency: "BRL",
         }) + " por jogo";
 const money = (x: number) => "J$ " + Number(x).toLocaleString("pt-BR");
+const marketUnlocked = (p: Row | undefined) =>
+  p?.market_unlocked === true && p.worth != null;
+function MarketLock({
+  own = false,
+  compact = false,
+}: {
+  own?: boolean;
+  compact?: boolean;
+}) {
+  return (
+    <div className={"marketLock " + (compact ? "compact" : "")}>
+      <span className="marketLockIcon">
+        <LockKeyhole size={compact ? 16 : 24} />
+      </span>
+      <div>
+        <small>Valor de mercado • PRO</small>
+        <b>Valor bloqueado</b>
+        {!compact && (
+          <p>
+            Desbloqueie seu valor J$, gráfico de evolução e destaque na busca de
+            atletas.
+          </p>
+        )}
+        {own && (
+          <a href="/pro" className={compact ? "" : "btn green"}>
+            Desbloquear com Pro <ArrowUpRight size={15} />
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
 const when = (s: string) => new Date(s).toLocaleDateString("pt-BR");
 const navigate = (e: any) => {
   const a = e.target.closest("a");
@@ -376,7 +414,9 @@ function App() {
       )
     ) : (uid && !me) || (uid && page === "editar") ? (
       <Onboarding />
-    ) : page === "pro" || page === "painel" ? (
+    ) : page === "pro" ? (
+      <Pro />
+    ) : page === "painel" ? (
       <ClubMenu />
     ) : page === "atleta" ? (
       <Player key={url} />
@@ -646,8 +686,18 @@ function App() {
                 ) : (
                   <>
                     <AthleteInfo p={me} compact />
-                    <h2>{money(me.worth)}</h2>
+                    {marketUnlocked(me) ? (
+                      <h2>{money(me.worth)}</h2>
+                    ) : (
+                      <MarketLock own compact />
+                    )}
                     <a href={href(me)}>Ver ficha completa ↗</a>
+                    <a
+                      className="careerShortcut"
+                      href={href(me) + "?aba=historico"}
+                    >
+                      <History size={16} /> Histórico jogador
+                    </a>
                   </>
                 )}
               </section>
@@ -658,8 +708,8 @@ function App() {
                 </div>
                 <h2>Seu perfil de atleta</h2>
                 <p>
-                  Registre seus jogos, acompanhe seu valor de mercado e mostre
-                  seus lances.
+                  Registre seus jogos, mostre seus lances e desbloqueie o valor
+                  de mercado com o Pro.
                 </p>
                 <a className="btn green" href="/cadastro">
                   Criar meu perfil <ArrowRight />
@@ -1357,7 +1407,54 @@ function PostForm() {
         : existing.actor === c.uid))
   )
     return <Empty title="Publicação indisponível para edição" />;
-  return <PostEditor key={id || "new"} previous={id ? existing : undefined} />;
+  if (id) return <PostEditor key={id} previous={existing} />;
+  const story =
+    new URLSearchParams(c.url.split("?")[1] || "").get("tipo") === "story";
+  return (
+    <>
+      <div className="publishKind" role="group" aria-label="Tipo de publicação">
+        <button
+          type="button"
+          aria-pressed={!story}
+          onClick={() => go("/postar")}
+        >
+          Feed
+        </button>
+        <button
+          type="button"
+          aria-pressed={story}
+          onClick={() => go("/postar?tipo=story")}
+        >
+          Story
+        </button>
+      </div>
+      {story ? (
+        <StoryComposer
+          uid={c.uid}
+          me={c.me}
+          defaultPublisher={c.teamProfile?.id || ""}
+          teams={c.teams.filter((t: Row) => c.cap(t.id))}
+          onPublished={() => {
+            c.tell("Story publicado!");
+            go("/");
+          }}
+          onCancel={() => go("/postar")}
+          renderCaption={(value, onChange) => (
+            <MentionEditor
+              value={value}
+              onChange={onChange}
+              players={c.athletes || []}
+              teams={c.teams || []}
+              label="Legenda do Story"
+              maxLength={500}
+            />
+          )}
+        />
+      ) : (
+        <PostEditor key="new" />
+      )}
+    </>
+  );
 }
 function PostEditor({ previous }: { previous?: Row }) {
   const c = ctx();
@@ -1368,9 +1465,10 @@ function PostEditor({ previous }: { previous?: Row }) {
     [author, setAuthor] = state(
       previous ? previous.publisher || "" : c.teamProfile?.id || "",
     ),
-    [filter, setFilter] = state(previous?.design?.filter || "Original"),
     [text, setText] = state(previous?.design?.text || ""),
-    [ratio, setRatio] = state(previous?.design?.ratio || "original"),
+    [caption, setCaption] = state(previous?.caption || ""),
+    filter = previous?.design?.filter || "Original",
+    ratio = previous?.design?.ratio || "original",
     [track, setTrack] = state<File>(),
     [trackUrl, setTrackUrl] = state(""),
     [keepTrack, setKeepTrack] = state(!!previous?.soundtrack);
@@ -1394,7 +1492,6 @@ function PostEditor({ previous }: { previous?: Row }) {
       ? [{ id: m.id, name: c.versus(h) + " · " + when(h.starts) }]
       : [];
   });
-  const club = c.team(author);
   const current = previous
     ? [
         { media: previous.media, video: previous.video },
@@ -1468,13 +1565,10 @@ function PostEditor({ previous }: { previous?: Row }) {
               media: items[0].media,
               video: items[0].video,
               slides: items.slice(1),
-              caption: d.caption,
+              caption,
               design: { filter, text, ratio },
               soundtrack,
-              team:
-                author ||
-                (d.team === undefined ? previous?.team : d.team) ||
-                null,
+              team: author || previous?.team || null,
               game: (d.game === undefined ? previous?.game : d.game) || null,
             };
             if (previous)
@@ -1630,21 +1724,6 @@ function PostEditor({ previous }: { previous?: Row }) {
           </>
         )}
         <label>
-          Enquadramento
-          <select value={ratio} onChange={(e) => setRatio(e.target.value)}>
-            <option value="original">Original</option>
-            <option value="square">Quadrado 1:1</option>
-            <option value="portrait">Retrato 4:5</option>
-            <option value="wide">Paisagem 16:9</option>
-          </select>
-        </label>
-        <label>
-          Filtro
-          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-            {options(Object.keys(filters))}
-          </select>
-        </label>
-        <label>
           Texto sobre a mídia
           <input
             value={text}
@@ -1690,22 +1769,12 @@ function PostEditor({ previous }: { previous?: Row }) {
             Manter trilha atual
           </label>
         )}
-        <textarea
-          name="caption"
-          aria-label="Legenda da publicação"
-          defaultValue={previous?.caption || ""}
-          placeholder="Escreva uma legenda…"
-          maxLength={2000}
+        <MentionEditor
+          value={caption}
+          onChange={setCaption}
+          players={c.athletes || []}
+          teams={c.teams || []}
         />
-        {!club && c.mine && (
-          <Field
-            name="team"
-            label="Marcar time"
-            items={[c.team(c.mine)]}
-            v={previous?.team || ""}
-            optional
-          />
-        )}
         {games.length > 0 && (
           <Field
             name="game"
@@ -2196,6 +2265,27 @@ function MediaFeed({ post: p, pending = false, clip }: any) {
     liked = likes.some((x: Row) => x.actor === c.uid),
     game = find(c.matches, p.game),
     h = find(c.team_challenges, game?.challenge);
+  const instagramShare = (compact = false) => (
+    <InstagramShare
+      compact={compact}
+      postId={p.id}
+      author={
+        (p.publisher ? c.team(p.publisher) : c.player(p.actor))?.name ||
+        "Jogador"
+      }
+      handle={
+        p.publisher ? c.team(p.publisher)?.slug : c.player(p.actor)?.username
+      }
+      caption={p.caption}
+      media={[
+        { url: pic(p.media), video: !!p.video },
+        ...(p.slides || []).map((m: Row) => ({
+          url: pic(m.media),
+          video: !!m.video,
+        })),
+      ]}
+    />
+  );
   function react(kind: string) {
     if (pending || c.busy || !c.requireUser()) return;
     c.run(
@@ -2305,6 +2395,7 @@ function MediaFeed({ post: p, pending = false, clip }: any) {
         >
           <Share2 />
         </button>
+        {clip && instagramShare(true)}
         <button
           aria-label="Salvar"
           aria-pressed={!!saved}
@@ -2314,14 +2405,27 @@ function MediaFeed({ post: p, pending = false, clip }: any) {
           <Bookmark fill={saved ? "currentColor" : "none"} />
         </button>
       </div>
+      {!clip && instagramShare()}
       {!clip && c.me && <SendPost post={p} />}
       {clip ? (
         <div className="clipCaption">
-          <p>{p.caption}</p>
+          <p>
+            <MentionText
+              text={p.caption}
+              players={c.athletes || []}
+              teams={c.teams || []}
+            />
+          </p>
           <a href={"/post/" + p.id}>Ver publicação ↗</a>
         </div>
       ) : (
-        <p>{p.caption}</p>
+        <p>
+          <MentionText
+            text={p.caption}
+            players={c.athletes || []}
+            teams={c.teams || []}
+          />
+        </p>
       )}
       {!clip && (
         <small>
@@ -2590,7 +2694,7 @@ const hosts = [
     title: "Como publicar seu lance",
     path: "/postar",
     action: "Publicar um lance",
-    tip: "Escolha uma foto ou um vídeo, ajuste o enquadramento, escreva a legenda e toque em Publicar.",
+    tip: "Escolha uma foto ou um vídeo, escreva a legenda, mencione jogadores ou times com @ e toque em Publicar.",
     post: "Seu lance em três tempos",
     body: "Comece o vídeo um pouco antes do passe, mostre a jogada inteira e deixe a comemoração no final. Na legenda, conte de qual partida foi o lance.",
   },
@@ -2960,69 +3064,6 @@ function Timeline({ list, pending, discover, following }: any) {
   if (discover && list.length < 10) items.push(...cards.slice(slot));
   return <>{items}</>;
 }
-function DailyHighlights({ posts }: { posts: Row[] }) {
-  const c = ctx(),
-    [now, tick] = state(Date.now),
-    [selected, select] = state("");
-  effect(() => {
-    const timer = setInterval(() => tick(Date.now()), 30000);
-    return () => clearInterval(timer);
-  }, []);
-  const groups = new Map<string, Row[]>();
-  for (const p of posts) {
-    if (!(Date.parse(p.created) > now - 86400000)) continue;
-    const id = p.publisher ? "team:" + p.publisher : "user:" + p.actor;
-    if (!groups.has(id)) groups.set(id, []);
-    groups.get(id)!.push(p);
-  }
-  if (!groups.size) return null;
-  const author = (p: Row) =>
-    p.publisher ? c.team(p.publisher) : c.player(p.actor);
-  const active = groups.get(selected);
-  return (
-    <div className="highlights">
-      <b>Últimas 24 horas</b>
-      <div className="creatorRail">
-        {Array.from(groups, ([id, rows]) => {
-          const person = author(rows[0]),
-            name = person?.name || person?.username || "Jogador";
-          return (
-            <button
-              key={id}
-              aria-label={name + " · " + rows.length + " destaque(s)"}
-              title={name}
-              onClick={() => select(selected === id ? "" : id)}
-              aria-expanded={selected === id}
-            >
-              <span>
-                <Avatar p={person} />
-              </span>
-              {name}
-            </button>
-          );
-        })}
-      </div>
-      {active && (
-        <div>
-          <div className="spread">
-            <strong>{author(active[0])?.name}</strong>
-            <button onClick={() => select("")} aria-label="Fechar destaques">
-              <X />
-            </button>
-          </div>
-          <div className="gallery">
-            {active.map((p) => (
-              <a key={p.id} href={"/post/" + p.id}>
-                <Media mini p={p} />
-                {p.video && <b>▶</b>}
-              </a>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 function Feed() {
   const [clips, showClips] = state(false);
   const c = ctx(),
@@ -3103,7 +3144,24 @@ function Feed() {
             </button>
             <a href="/desafios">Agenda</a>
           </div>
-          {discover && list && <DailyHighlights posts={list} />}
+          {c.me && (
+            <StoriesBar
+              uid={c.uid}
+              me={c.me}
+              player={c.player}
+              team={c.team}
+              cap={c.cap}
+              refreshKey={c.revision}
+              onCreate={() => go("/postar?tipo=story")}
+              renderCaptionText={(caption) => (
+                <MentionText
+                  text={caption}
+                  players={c.athletes || []}
+                  teams={c.teams || []}
+                />
+              )}
+            />
+          )}
           {discover && !c.page && c.me && <HomeOpportunities />}
           {discover && c.me && (
             <a href="/postar" className="composer row">
@@ -3352,7 +3410,13 @@ function PitchMap({ p }: any) {
 function Player() {
   const c = ctx(),
     p = c.athletes.find((x: Row) => x.username === c.sub),
-    [tab, set] = state(c.url.includes("aba=ficha") ? "Ficha" : "Mídia");
+    [tab, set] = state(
+      c.url.includes("aba=historico")
+        ? "Histórico"
+        : c.url.includes("aba=ficha")
+          ? "Ficha"
+          : "Mídia",
+    );
   const total = useRows("count:" + p?.id + ":" + c.revision, async () => {
     if (!p) return null;
     const { count, error } = await db
@@ -3366,16 +3430,18 @@ function Player() {
   const resource = useRows(
     scope + ":" + c.revision,
     async () => {
-      if (!p) return [];
+      if (!p || tab === "Histórico") return [];
       if (tab === "Ficha")
         return Promise.all([
-          read(
-            db
-              .from("market_value_history")
-              .select("*")
-              .eq("player", p.id)
-              .order("created"),
-          ),
+          marketUnlocked(p)
+            ? read(
+                db
+                  .from("market_value_history")
+                  .select("*")
+                  .eq("player", p.id)
+                  .order("created"),
+              )
+            : Promise.resolve([]),
           read(
             db
               .from("match_stats")
@@ -3421,8 +3487,8 @@ function Player() {
         count={total.value ?? allPosts?.length ?? null}
       />
       <div className="profileTabs">
-        {["Mídia", "Vídeos", "Ficha"].map((x, i) => {
-          const Icon = [Grid3X3, Clapperboard, ClipboardList][i];
+        {["Mídia", "Vídeos", "Ficha", "Histórico"].map((x, i) => {
+          const Icon = [Grid3X3, Clapperboard, ClipboardList, History][i];
           return (
             <button
               key={x}
@@ -3431,12 +3497,20 @@ function Player() {
               onClick={() => set(x)}
             >
               <Icon size={22} />
-              {x === "Ficha" && "Ficha"}
+              {["Ficha", "Histórico"].includes(x) && x}
             </button>
           );
         })}
       </div>
-      {resource.error ? (
+      {tab === "Histórico" ? (
+        <CareerHistory
+          playerId={p.id}
+          own={p.id === c.uid}
+          plan={c.plan}
+          enabled={p.market_unlocked}
+          teams={c.teams || []}
+        />
+      ) : resource.error ? (
         <ReadFailure
           title="Não foi possível carregar esta seção do perfil"
           retry={resource.retry}
@@ -3455,7 +3529,9 @@ function Player() {
             <div className="grid">
               <PitchMap p={p} />
               <div className="marketChartSlot">
-                {history.length ? (
+                {!marketUnlocked(p) ? (
+                  <MarketLock own={p.id === c.uid} />
+                ) : history.length ? (
                   <ChunkBoundary>
                     <Suspense
                       fallback={
@@ -3479,11 +3555,14 @@ function Player() {
                 )}
               </div>
             </div>
-            <details>
-              <summary>Como funciona o J$?</summary>Início em 1.000. Presença
-              +20, gol +50, assistência +30, MVP +100, cartão −15, ausência −40.
-              Fair play começa em 10 e desconta duas vezes a média de cartões.
-            </details>
+            {marketUnlocked(p) && (
+              <details>
+                <summary>Como funciona o J$?</summary>Início em 1.000. Presença
+                +20, gol +50, assistência +30, MVP +100, cartão −15, ausência
+                −40. Fair play começa em 10 e desconta duas vezes a média de
+                cartões.
+              </details>
+            )}
           </section>
           <section>
             <h2>Estatísticas</h2>
@@ -3506,7 +3585,12 @@ function Player() {
             </div>
           </section>
           <section>
-            <h2>Carreira</h2>
+            <div className="spread">
+              <h2>Clubes registrados no Jogador</h2>
+              <button onClick={() => set("Histórico")} className="btn">
+                Histórico completo <ArrowRight size={16} />
+              </button>
+            </div>
             {!c.current(p.id) && <p>Sem time</p>}
             {c.team_members
               .filter((m: Row) => m.player === p.id)
@@ -3695,16 +3779,21 @@ function Team() {
             <p>
               {t.city} · {t.uf} · {t.sport}
             </p>
-            <b>
-              {money(
-                roster.reduce(
-                  (a: number, m: Row) =>
-                    a + Number(c.player(m.player)?.worth || 0),
-                  0,
-                ),
-              )}{" "}
-              no elenco
-            </b>
+            {roster.some((m: Row) => marketUnlocked(c.player(m.player))) && (
+              <b>
+                {money(
+                  roster.reduce(
+                    (sum: number, m: Row) =>
+                      sum +
+                      (marketUnlocked(c.player(m.player))
+                        ? Number(c.player(m.player).worth)
+                        : 0),
+                    0,
+                  ),
+                )}{" "}
+                em valores de atletas Pro
+              </b>
+            )}
           </div>
         </div>
         <TeamFollow id={t.id} />
@@ -4415,10 +4504,37 @@ function Pro() {
   return (
     <section className="pro">
       <small>JOGADOR PRO</small>
-      <h1>Crie seu time</h1>
+      <h1>Seu futebol no próximo nível</h1>
       <p>
-        Convide atletas, organize o elenco, avalie o desempenho e marque jogos.
+        Construa sua reputação esportiva, mostre sua trajetória e tenha mais
+        ferramentas para encontrar oportunidades.
       </p>
+      <div className="proBenefits">
+        <div>
+          <Trophy size={22} />
+          <b>Valor de mercado J$</b>
+          <small>
+            Acompanhe sua pontuação, evolução por partida e destaque no
+            diretório.
+          </small>
+        </div>
+        <div>
+          <History size={22} />
+          <b>Histórico de carreira</b>
+          <small>
+            Organize os clubes, temporadas, posições e seus resultados no
+            futebol.
+          </small>
+        </div>
+        <div>
+          <Shield size={22} />
+          <b>Gestão de times</b>
+          <small>
+            Crie um time, gerencie elenco, contratos, convites, jogos e
+            avaliações.
+          </small>
+        </div>
+      </div>
       <div>
         <h1>R$ 19,99</h1>
         <p>Pagamento único · Sem mensalidade</p>

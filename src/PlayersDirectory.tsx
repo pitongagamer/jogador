@@ -438,7 +438,11 @@ export default function PlayersDirectory({
                 </a>
                 <div className="directoryValue">
                   <small>Valor de mercado</small>
-                  <b>{worth(p.worth)}</b>
+                  {p.market_unlocked === true && p.worth != null ? (
+                    <b>{worth(p.worth)}</b>
+                  ) : (
+                    <b className="directoryLocked">🔒 Pro</b>
+                  )}
                 </div>
               </div>
               <div className="directoryMeta">
@@ -521,7 +525,7 @@ export default function PlayersDirectory({
         )}
       </section>
       <small>
-        J$ representa a pontuação esportiva do Jogador, não um valor em reais.
+        J$ é a pontuação esportiva de perfis Pro e ADM, não um valor em reais.
         Cachê é o valor por jogo informado pelo atleta.
       </small>
     </>

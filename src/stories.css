@@ -1,0 +1,276 @@
+/* Stories use a private vertical viewer; styles are scoped to this feature. */
+.storiesBar h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.storiesBar {
+  display: grid;
+  gap: 12px;
+}
+.storyRail {
+  display: flex;
+  overflow-x: auto;
+  gap: 14px;
+  padding: 4px 2px 8px;
+  align-items: center;
+  scrollbar-width: thin;
+}
+.storyRailItem {
+  width: 72px;
+  flex: 0 0 72px;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  min-height: 77px;
+  padding: 2px;
+}
+.storyRailItem small {
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.storyRing {
+  position: relative;
+  width: 62px;
+  height: 62px;
+  border: 2px solid #a3aba7;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  color: #54695d;
+  background: #eee;
+}
+.storyRing.unseen {
+  border-color: #24b95d;
+  box-shadow: 0 0 0 1px #24b95d;
+}
+.storyRing img,
+.storyViewerHeader img,
+.storySheet img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.storyCreate {
+  border-style: dashed;
+}
+.storyPlus {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  color: white;
+  background: #168b42;
+  border-radius: 50%;
+}
+.storyComposer form {
+  display: grid;
+  gap: 12px;
+}
+.storyComposerPreview {
+  position: relative;
+  width: min(100%, 360px);
+  aspect-ratio: 9/16;
+  display: grid;
+  place-items: center;
+  color: white;
+  background: #151b19;
+  overflow: hidden;
+  border-radius: 18px;
+  margin: auto;
+}
+.storyComposerPreview img,
+.storyComposerPreview video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.storyEmpty {
+  display: grid;
+  place-items: center;
+  gap: 14px;
+  color: white;
+  padding: 18px;
+  min-height: 90px;
+  text-align: center;
+}
+.storyCaptionPreview,
+.storyCaption {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #121716d9;
+  color: white;
+}
+.storyCaptionPreview {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  max-height: 35%;
+  overflow: auto;
+}
+.storyViewer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  color: white;
+  background: #070908e8;
+}
+.storyViewer::backdrop {
+  background: #050605eb;
+}
+.storyFrame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 460px);
+  height: 100%;
+  margin: auto;
+  background: #111814;
+  overflow: hidden;
+}
+.storyProgress {
+  display: flex;
+  gap: 3px;
+  padding: 10px 12px 4px;
+  z-index: 2;
+}
+.storyProgress span {
+  height: 3px;
+  flex: 1;
+  background: #b4c1b680;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.storyProgress i {
+  height: 100%;
+  display: block;
+  background: white;
+  transition: width 0.1s linear;
+}
+.storyViewerHeader {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  position: relative;
+  padding: 4px 12px;
+  z-index: 2;
+}
+.storyViewerHeader img,
+.storyViewerHeader > svg {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+}
+.storyViewerHeader > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.storyViewerHeader b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.storyViewerHeader small {
+  color: #d8e2dd;
+}
+.storyViewer button {
+  min-height: 42px;
+  min-width: 42px;
+  color: white;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.storyMedia {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.storyMedia img,
+.storyMedia video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  min-height: 0;
+}
+.storyNav {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.storyNav button {
+  pointer-events: auto;
+  background: #161a18aa;
+  border-radius: 50%;
+}
+.storyCaption {
+  margin: 8px 12px;
+  max-height: 24%;
+  overflow: auto;
+}
+.storyCaption a {
+  color: #d4ffdc;
+  text-decoration: underline;
+}
+.storyOwnerTools {
+  display: flex;
+  justify-content: space-around;
+  padding: 4px 10px max(4px, env(safe-area-inset-bottom));
+  background: #111814;
+}
+.storySheet {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  background: #1f2b24;
+  color: #fff;
+  border-radius: 18px 18px 0 0;
+  padding: 16px;
+  max-height: 60%;
+  overflow: auto;
+}
+.storySheet img {
+  width: 36px;
+  height: 36px;
+}
+.storySheet .row {
+  margin: 7px 0;
+}
+.storyError {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  background: #442722;
+  padding: 10px;
+  color: white;
+  border-radius: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .storyProgress i {
+    transition: none;
+  }
+}

@@ -1,0 +1,8 @@
+# Histórico de carreira
+O módulo usa 014_career_history.sql, após as migrações anteriores. As tabelas de histórico e preferência ficam no schema privado `jogador`, sem leitura/escrita direta pelos papéis públicos. A elegibilidade é a mesma do `my_plan()`: administrador geral por UUID ou pedido Pro pago. Nenhuma informação de valor de mercado é manipulada pelo módulo.
+
+O histórico começa privado. O atleta elegível pode cadastrar, editar, remover e divulgar seus períodos; visitantes só veem o histórico dos atletas elegíveis que optaram por torná-lo público. Quando perde o plano, o atleta não pode consultar ou editar o histórico e a exposição pública para automaticamente; os dados são preservados para reativação. Mesmo um ADM não pode alterar o histórico de outro atleta.
+
+Datas: ano obrigatório, mês opcional; período ainda em andamento não tem ano final. Números desconhecidos ficam em branco (não são tratados como zero). Registros com clubes de plataforma são vinculados por ID, mas permanecem autodeclarados. A seção de registros do Jogador é somente leitura: vínculos e estatísticas das partidas finalizadas em que o atleta foi marcado presente, dentro do vínculo. Não é verificação documental externa; não soma estatísticas de categorias diferentes nem inventa transferências.
+
+Testes locais sem usuários reais: `node career-test.mjs` usa PGlite e as migrações iniciais. Para interface: inicialize Vite dev e rode `node tests/career-browser.cjs` com Chromium/Playwright; usa RPCs simuladas e fixture exclusiva de teste. Integrar visualmente com a aba Histórico do perfil e menu do atleta; `CareerHistory` recebe playerId, own, plan, enabled (elegibilidade do alvo) e teams (clubes públicos).

@@ -758,4 +758,119 @@ assert.deepEqual(
 console.log(
   "OK: exclusão individual Bia exclusiva do ADM, sem alterar campanha ou histórico",
 );
+// Mention notifications: player/team collisions are explicit, repeat edits do not re-notify.
+await db.exec("reset role");
+await db.exec(fs.readFileSync("supabase/013_post_mentions.sql", "utf8"));
+await login(users[0]);
+const mentionPost = (
+  await sql(
+    "insert into posts(actor,media,video,caption) values($1,$2,false,$3) returning id",
+    [
+      users[0],
+      users[0] + "/mention",
+      "@club1 @time:club2 @club1 @club0 @inexistente email@club2.com",
+    ],
+  )
+)[0].id;
+await db.exec("reset role");
+let mentioned = await sql(
+  "select target from public.notifications where path=$1 and body like '%mencionou%'",
+  ["/post/" + mentionPost],
+);
+assert.deepEqual(mentioned.map((x) => x.target).sort(), users.slice(1).sort());
+await login(users[0]);
+await sql("update posts set caption='Sem marcações' where id=$1", [
+  mentionPost,
+]);
+await sql(
+  "update posts set caption='@club1 @time:club2 novamente' where id=$1",
+  [mentionPost],
+);
+await assert.rejects(sql("select * from jogador.post_mention_notices"));
+await db.exec("reset role");
+assert.equal(
+  (
+    await sql(
+      "select count(*)::int n from public.notifications where path=$1 and body like '%mencionou%'",
+      ["/post/" + mentionPost],
+    )
+  )[0].n,
+  2,
+);
+console.log(
+  "OK: menções a jogador/time, sem autoaviso, e-mail falso ou duplicidade na edição",
+);
+await db.exec("reset role");
+await db.exec(fs.readFileSync("supabase/015_pro_market.sql", "utf8"));
+await sql("update public.pro_orders set paid=false where player=$1", [
+  users[1],
+]);
+await sql(
+  "insert into public.market_value_history(player,game,delta) values($1,$2,120) on conflict(player,game) do nothing",
+  [users[1], game],
+);
+await login(users[1]);
+let locked = (
+  await sql(
+    "select worth,market_unlocked from public.player_directory where id=$1",
+    [users[1]],
+  )
+)[0];
+assert.equal(locked.worth, null);
+assert.equal(locked.market_unlocked, false);
+assert.equal(
+  (
+    await sql("select delta from public.market_value_history where player=$1", [
+      users[1],
+    ])
+  ).length,
+  0,
+);
+assert.equal(
+  (
+    await sql("select market_unlocked from public.athletes where id=$1", [
+      users[0],
+    ])
+  )[0].market_unlocked,
+  true,
+);
+await db.exec("reset role; set role anon");
+assert.equal(
+  (
+    await sql("select worth from public.player_directory where id=$1", [
+      users[1],
+    ])
+  )[0].worth,
+  null,
+);
+assert.equal(
+  (
+    await sql("select delta from public.market_value_history where player=$1", [
+      users[1],
+    ])
+  ).length,
+  0,
+);
+await db.exec("reset role");
+await sql("update public.pro_orders set paid=true where player=$1", [users[1]]);
+await login(users[1]);
+const unlocked = (
+  await sql(
+    "select worth,market_unlocked from public.player_directory where id=$1",
+    [users[1]],
+  )
+)[0];
+assert.equal(unlocked.market_unlocked, true);
+assert(unlocked.worth >= 1000);
+assert.equal(
+  (
+    await sql("select delta from public.market_value_history where player=$1", [
+      users[1],
+    ])
+  ).length,
+  1,
+);
+console.log(
+  "OK: valor e histórico J$ ocultos no banco para perfil Free, ADM e PRO habilitados; upgrade preserva evolução",
+);
 await db.close();

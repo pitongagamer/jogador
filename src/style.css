@@ -2289,3 +2289,96 @@ section.socialProfile {
   border-radius: 50%;
   object-fit: cover;
 }
+
+.marketLock {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px;
+  border: 1px dashed #d1decb;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #f4f8ed, #fff);
+  color: #203b25;
+}
+.marketLock.compact {
+  padding: 10px;
+  gap: 8px;
+  margin: 8px 0;
+}
+.marketLockIcon {
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: #e3f1d4;
+  padding: 12px;
+  flex: none;
+  color: #385b24;
+}
+.marketLock.compact .marketLockIcon {
+  padding: 7px;
+}
+.marketLock b {
+  display: block;
+  margin: 4px 0;
+  font-size: 18px;
+}
+.marketLock.compact b {
+  font-size: 14px;
+}
+.marketLock p {
+  font-size: 14px;
+  color: #536457;
+}
+.marketLock a {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  font-weight: 750;
+  font-size: 13px;
+}
+.directoryValue .directoryLocked {
+  font-size: 14px;
+  color: #5d7460;
+}
+.proBenefits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+.proBenefits > div {
+  display: grid;
+  gap: 8px;
+  background: #ffffff12;
+  color: #fff;
+  padding: 14px;
+  border: 1px solid #ffffff22;
+  border-radius: 14px;
+}
+.proBenefits small {
+  color: #d5e7d6;
+  line-height: 1.4;
+}
+.proBenefits svg {
+  color: var(--lime);
+}
+@media (max-width: 600px) {
+  .proBenefits {
+    grid-template-columns: 1fr;
+  }
+  .marketLock:not(.compact) {
+    padding: 12px;
+    gap: 8px;
+  }
+}
+.careerShortcut {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.profileTabs {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}

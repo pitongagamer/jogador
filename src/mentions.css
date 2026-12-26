@@ -1,0 +1,76 @@
+.mentionEditor {
+  display: grid;
+  gap: 8px;
+  position: relative;
+}
+.mentionAt {
+  min-height: 40px;
+  font-weight: 700;
+  color: #1f4928;
+}
+.mentionOptions {
+  display: grid;
+  border: 1px solid #d6e4d0;
+  background: #fff;
+  border-radius: 12px;
+  padding: 4px;
+  max-height: 250px;
+  overflow: auto;
+  box-shadow: 0 12px 30px #11251c1a;
+}
+.mentionOptions button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  text-align: left;
+  background: white;
+  border-radius: 8px;
+  min-height: 48px;
+}
+.mentionOptions button.on,
+.mentionOptions button:hover {
+  background: #ecf5e6;
+}
+.mentionOptions button span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mentionOptions > small {
+  padding: 10px;
+}
+.mentionHint {
+  color: #5c6b62;
+}
+.mentionLink {
+  font-weight: 700;
+  color: #27642e;
+  text-decoration: underline;
+  text-decoration-color: #c2d9b9;
+  text-underline-offset: 2px;
+}
+.clipCaption .mentionLink {
+  color: #d2ff8c;
+}
+.publishKind {
+  display: flex;
+  gap: 10px;
+  margin: 12px 0 20px;
+}
+.publishKind button {
+  flex: 1;
+  min-height: 52px;
+  border: 1px solid #dde6d8;
+  background: white;
+  border-radius: 12px;
+  text-align: center;
+  font-weight: 750;
+}
+.publishKind button[aria-pressed="true"] {
+  background: #152b20;
+  color: #c7fa87;
+  border-color: #152b20;
+}
