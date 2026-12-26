@@ -46,6 +46,8 @@ import {
   Camera,
   Settings,
   Flag,
+  Grid3X3,
+  ClipboardList,
   Clapperboard,
   VolumeX,
   Volume2,
@@ -376,7 +378,7 @@ function App() {
     ) : page === "pro" || page === "painel" ? (
       <ClubMenu />
     ) : page === "atleta" ? (
-      <Player />
+      <Player key={url} />
     ) : page === "jogadores" ? (
       <Suspense fallback={<Loading />}>
         <PlayersDirectory
@@ -2343,35 +2345,280 @@ function HomeOpportunities() {
     </section>
   );
 }
-function DailyHighlights({ posts }: { posts: Row[] }) {
+const campaigns = [
+  {
+    brand: "Jogador Pro",
+    image: "clube",
+    title: "Seu time começa aqui.",
+    body: "Crie seu time, monte o elenco e organize partidas. R$ 19,99 em pagamento único.",
+    action: "Conhecer o Pro",
+    url: "/pro",
+  },
+  {
+    brand: "Nike",
+    image: "nike",
+    title: "Arranque na frente.",
+    body: "Explore chuteiras e equipamentos de futebol no site da Nike.",
+    action: "Visitar Nike",
+    url: "https://www.nike.com.br/",
+  },
+  {
+    brand: "Times de futebol",
+    image: "clube",
+    title: "Encontre sua camisa.",
+    body: "Descubra clubes no Jogador, veja os elencos e acompanhe os lances da sua região.",
+    action: "Explorar times",
+    url: "/times",
+  },
+  {
+    brand: "Adidas",
+    image: "adidas",
+    title: "Domine a bola.",
+    body: "Conheça a linha de futebol no site da Adidas.",
+    action: "Visitar Adidas",
+    url: "https://www.adidas.com.br/futebol",
+  },
+];
+function Campaign({ index }: { index: number }) {
   const c = ctx();
-  const [now, tick] = state(Date.now);
+  const team =
+    index === 2 &&
+    c.teams?.find((t: Row) => t.slug && t.city === c.activeProfile?.city);
+  const ad = team
+      ? {
+          ...campaigns[2],
+          brand: "Time da região",
+          title: team.name,
+          body:
+            team.sport +
+            " · " +
+            team.city +
+            " — Veja o elenco e as publicações do time.",
+          url: "/times/" + team.slug,
+          action: "Ver time",
+        }
+      : campaigns[index],
+    external = ad.url.startsWith("https:");
+  const [expanded, expand] = state(false);
+  const start = React.useRef(0);
+  return (
+    <article
+      className={"campaign campaign" + index}
+      aria-label={"Anúncio · " + ad.brand}
+    >
+      <img loading="lazy" alt="" src={"/campo/" + ad.image + ".webp"} />
+      <div className="adLabel">
+        {external
+          ? "Anúncio demonstrativo · sem parceria"
+          : "Divulgação · Jogador"}
+      </div>
+      <div className="adCopy">
+        <b>{ad.brand}</b>
+        <h2>{ad.title}</h2>
+        {expanded ? (
+          <div className="adDetail">
+            <p>{ad.body}</p>
+            <div className="spread">
+              <a
+                className="btn green"
+                href={ad.url}
+                target={external ? "_blank" : undefined}
+                rel="noopener noreferrer"
+              >
+                {ad.action}
+                <ArrowUpRight size={16} />
+              </a>
+              <button
+                aria-label="Recolher anúncio"
+                onClick={() => expand(false)}
+              >
+                <ChevronDown />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            className="swipeUp"
+            onTouchStart={(e) => (start.current = e.touches[0].clientY)}
+            onTouchEnd={(e) => {
+              if (start.current - e.changedTouches[0].clientY > 32)
+                expand(true);
+            }}
+            onClick={() => expand(true)}
+          >
+            <ChevronUp /> Arraste para cima ou toque
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+const hosts = [
+  {
+    id: "caio",
+    name: "Caio Lima",
+    title: "Como publicar seu lance",
+    path: "/postar",
+    action: "Publicar um lance",
+    tip: "Escolha uma foto ou um vídeo, ajuste o enquadramento, escreva a legenda e toque em Publicar.",
+    post: "Seu lance em três tempos",
+    body: "Comece o vídeo um pouco antes do passe, mostre a jogada inteira e deixe a comemoração no final. Na legenda, conte de qual partida foi o lance.",
+  },
+  {
+    id: "bia",
+    name: "Bia Reis",
+    title: "Quem joga perto de você?",
+    path: "/jogadores",
+    action: "Buscar jogadores",
+    tip: "Em Jogadores, escolha a cidade e o raio. Use os filtros de posição e cachê para encontrar quem falta no seu time.",
+    post: "Faltou alguém pro jogo?",
+    body: "Procure atletas disponíveis na sua cidade. Confira o cachê na ficha e, se você for capitão, envie uma proposta com data e condições da partida.",
+  },
+];
+function Guide({ index, video }: { index: number; video: boolean }) {
+  const host = hosts[index],
+    ref = React.useRef<HTMLVideoElement>(null);
+  effect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (
+          entry.intersectionRatio >= 0.55 &&
+          !document.hidden &&
+          !document.querySelector("dialog[open]")
+        )
+          el.play().catch(() => {});
+        else el.pause();
+      },
+      { threshold: [0, 0.55] },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <article className="guide">
+      <div className="row">
+        <img src={"/campo/" + host.id + ".webp"} alt="" loading="lazy" />
+        <div>
+          <b>{host.name}</b>
+          <small>Personagem virtual · Jogador</small>
+        </div>
+      </div>
+      {video ? (
+        <video
+          aria-label={host.title}
+          playsInline
+          controls
+          muted
+          preload="none"
+          poster={"/campo/" + host.id + ".webp"}
+          ref={ref}
+          src={"/campo/" + host.id + ".mp4"}
+        />
+      ) : null}
+      <div className="guideText">
+        <h3>{video ? host.title : host.post}</h3>
+        <p>{video ? host.tip : host.body}</p>
+        <a href={host.path}>
+          {host.action} <ArrowRight size={17} />
+        </a>
+      </div>
+    </article>
+  );
+}
+function Timeline({ list, pending, discover, following }: any) {
+  const c = ctx();
+  const items: React.ReactNode[] = [];
+  const cards = [
+    <Campaign key="pro" index={0} />,
+    <Guide key="caio" index={0} video />,
+    <Campaign key="nike" index={1} />,
+    <Guide key="bia" index={1} video />,
+    <Campaign key="club" index={2} />,
+    <Guide key="caio-tip" index={0} video={false} />,
+    <Campaign key="adidas" index={3} />,
+    <Guide key="bia-tip" index={1} video={false} />,
+  ].filter((x) => x.key !== "pro" || !c.me || (!c.mine && c.plan === "FREE"));
+  let slot = 0;
+  let ordered: Row[] = list;
+  if (following) {
+    const videos = list.filter((p: Row) => p.video),
+      photos = list.filter((p: Row) => !p.video);
+    const first = list[0]?.video ? videos : photos,
+      second = first === videos ? photos : videos;
+    ordered = first
+      .flatMap((p: Row, i: number) => (second[i] ? [p, second[i]] : [p]))
+      .concat(second.slice(first.length));
+  }
+  ordered.forEach((p: Row, i: number) => {
+    items.push(<MediaFeed key={p.id} post={p} pending={pending} />);
+    if (discover && i % 3 === 0 && slot < cards.length)
+      items.push(cards[slot++]);
+  });
+  if (discover && list.length < 10) items.push(...cards.slice(slot));
+  return <>{items}</>;
+}
+function DailyHighlights({ posts }: { posts: Row[] }) {
+  const c = ctx(),
+    [now, tick] = state(Date.now),
+    [selected, select] = state("");
   effect(() => {
     const timer = setInterval(() => tick(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
-  const recent = posts.filter((p) => Date.parse(p.created) > now - 86400000);
-  if (!recent.length) return null;
+  const groups = new Map<string, Row[]>();
+  for (const p of posts) {
+    if (!(Date.parse(p.created) > now - 86400000)) continue;
+    const id = p.publisher ? "team:" + p.publisher : "user:" + p.actor;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id)!.push(p);
+  }
+  if (!groups.size) return null;
+  const author = (p: Row) =>
+    p.publisher ? c.team(p.publisher) : c.player(p.actor);
+  const active = groups.get(selected);
   return (
-    <div className="daily" aria-label="Destaques das últimas 24 horas">
-      <strong>
-        Últimas
-        <br />
-        24 horas
-      </strong>
-      {recent.map((p) => {
-        const author = p.publisher ? c.team(p.publisher) : c.player(p.actor);
-        return (
-          <a
-            key={p.id}
-            href={"/post/" + p.id}
-            aria-label={"Destaque de " + (author?.name || "Jogador")}
-          >
-            <Media p={p} mini />
-            <span>{author?.name || "Jogador"}</span>
-          </a>
-        );
-      })}
+    <div className="highlights">
+      <b>Últimas 24 horas</b>
+      <div className="creatorRail">
+        {Array.from(groups, ([id, rows]) => {
+          const person = author(rows[0]),
+            name = person?.name || person?.username || "Jogador";
+          return (
+            <button
+              key={id}
+              aria-label={name + " · " + rows.length + " destaque(s)"}
+              title={name}
+              onClick={() => select(selected === id ? "" : id)}
+              aria-expanded={selected === id}
+            >
+              <span>
+                <Avatar p={person} />
+              </span>
+              {name}
+            </button>
+          );
+        })}
+      </div>
+      {active && (
+        <div>
+          <div className="spread">
+            <strong>{author(active[0])?.name}</strong>
+            <button onClick={() => select("")} aria-label="Fechar destaques">
+              <X />
+            </button>
+          </div>
+          <div className="gallery">
+            {active.map((p) => (
+              <a key={p.id} href={"/post/" + p.id}>
+                <Media mini p={p} />
+                {p.video && <b>▶</b>}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -2382,6 +2629,7 @@ function Feed() {
     [limit, more] = state(10),
     saved = c.page === "salvos",
     one = c.page === "post";
+  const discover = !saved && !one && !following;
   const scope = [c.page, c.sub, following, c.uid].join();
   const followKeys =
     (saved
@@ -2454,9 +2702,9 @@ function Feed() {
             </button>
             <a href="/desafios">Agenda</a>
           </div>
-          {list && <DailyHighlights posts={list} />}
-          {!c.page && c.me && <HomeOpportunities />}
-          {c.me && (
+          {discover && list && <DailyHighlights posts={list} />}
+          {discover && !c.page && c.me && <HomeOpportunities />}
+          {discover && c.me && (
             <a href="/postar" className="composer row">
               <Avatar p={c.activeProfile} />
               <span>
@@ -2474,10 +2722,13 @@ function Feed() {
         />
       ) : !list ? (
         <Loading />
-      ) : list.length ? (
-        list.map((p: Row) => (
-          <MediaFeed key={p.id} post={p} pending={resource.loading} />
-        ))
+      ) : list.length || discover ? (
+        <Timeline
+          list={list}
+          pending={resource.loading}
+          discover={discover}
+          following={following}
+        />
       ) : (
         <Empty
           title={
@@ -2528,33 +2779,78 @@ function Feed() {
     </>
   );
 }
-function PlayerTransfermarktHeader({ p }: any) {
+function SocialProfile({
+  p,
+  set,
+  count,
+}: {
+  p: Row;
+  set: (tab: string) => void;
+  count: number | null;
+}) {
   const c = ctx(),
     t = c.team(c.current(p.id)?.team);
   return (
-    <section className="player">
-      <div className="row">
-        <Avatar p={p} />
+    <section className="player socialProfile">
+      <div className="spread">
+        <strong>@{p.username}</strong>
+        <button
+          aria-label="Compartilhar perfil"
+          onClick={async () => {
+            const url = location.origin + href(p);
+            try {
+              if (navigator.share) await navigator.share({ url });
+              else {
+                await navigator.clipboard.writeText(url);
+                c.tell("Link copiado");
+              }
+            } catch (e: any) {
+              if (e.name !== "AbortError") c.tell(url);
+            }
+          }}
+        >
+          <Share2 size={21} />
+        </button>
+      </div>
+      <div className="profileNumbers">
+        <div className="portrait">
+          <Avatar p={p} />
+        </div>
+        <button onClick={() => set("Mídia")}>
+          <b>{count ?? "–"}</b>posts
+        </button>
+        <button
+          aria-label={"Seguidores " + p.followers}
+          onClick={() => set("Seguidores")}
+        >
+          <b>{p.followers}</b>seguidores
+        </button>
+        <button
+          aria-label={"Seguindo " + p.following}
+          onClick={() => set("Seguindo")}
+        >
+          <b>{p.following}</b>seguindo
+        </button>
+      </div>
+      <div className="profileBio">
+        <h1>{p.name}</h1>
+        <small>
+          {p.pos} · {p.sport} · {p.age} anos
+        </small>
         <div>
-          <h1>{p.name}</h1>
-          <small>
-            @{p.username} · {p.age} anos
-          </small>
-          <p>
-            {p.city}, {p.uf} · {p.height} cm · {p.dominant}
-          </p>
+          {p.city}, {p.uf}{" "}
+          {t && (
+            <>
+              {" "}
+              · <a href={"/times/" + t.slug}>{t.name}</a>
+            </>
+          )}
+        </div>
+        <div>
+          {p.availability} · {feeLabel(p.fee_cents)}
         </div>
       </div>
-      <div className="spread">
-        {t ? <Person p={t} /> : <b>Sem time</b>}
-        <span>{p.availability}</span>
-      </div>
-      <AthleteInfo p={p} />
-      <div className="fact">
-        <b>Cachê por partida</b>
-        <span>{feeLabel(p.fee_cents)}</span>
-      </div>
-      <div className="row">
+      <div className="row profileActions">
         {p.id === c.uid ? (
           <>
             <a className="btn" href="/editar">
@@ -2592,7 +2888,12 @@ function PlayerTransfermarktHeader({ p }: any) {
         p.availability !== "Indisponível" &&
         !c.invitations?.some(
           (x: Row) => x.team === c.mine && x.player === p.id,
-        ) && <OfferForm teamId={c.mine} athletes={[p]} />}
+        ) && (
+          <details className="profileOffer">
+            <summary>Fazer proposta</summary>
+            <OfferForm teamId={c.mine} athletes={[p]} />
+          </details>
+        )}
     </section>
   );
 }
@@ -2650,7 +2951,16 @@ function PitchMap({ p }: any) {
 function Player() {
   const c = ctx(),
     p = c.athletes.find((x: Row) => x.username === c.sub),
-    [tab, set] = state("Ficha");
+    [tab, set] = state(c.url.includes("aba=ficha") ? "Ficha" : "Mídia");
+  const total = useRows("count:" + p?.id + ":" + c.revision, async () => {
+    if (!p) return null;
+    const { count, error } = await db
+      .from("posts")
+      .select("id", { head: true, count: "exact" })
+      .eq("actor", p.id)
+      .is("publisher", null);
+    return error ? null : count;
+  });
   const scope = [p?.id, tab].join(":");
   const resource = useRows(
     scope + ":" + c.revision,
@@ -2673,7 +2983,7 @@ function Player() {
               .eq("present", true),
           ),
         ]);
-      if (tab === "Mídia")
+      if (tab === "Mídia" || tab === "Vídeos")
         return read(
           db
             .from("posts")
@@ -2694,23 +3004,36 @@ function Player() {
   if (!p) return <Empty title="Atleta não encontrado" />;
   const [history = [], stats = []] =
     tab === "Ficha" ? resource.value || [] : [];
-  const posts = tab === "Mídia" ? resource.value || [] : [];
+  const allPosts = ["Mídia", "Vídeos"].includes(tab) ? resource.value : null;
+  const posts: Row[] =
+    tab === "Vídeos"
+      ? (allPosts || []).filter((x: Row) => x.video)
+      : allPosts || [];
   const links = ["Seguidores", "Seguindo"].includes(tab)
     ? resource.value || []
     : [];
   return (
     <>
-      <PlayerTransfermarktHeader p={p} />
-      <div className="tabs">
-        {["Ficha", "Mídia", "Seguidores", "Seguindo"].map((x, i) => (
-          <button
-            key={x}
-            onClick={() => set(x)}
-            className={x === tab ? "on" : ""}
-          >
-            {x} {[null, null, p.followers, p.following][i]}
-          </button>
-        ))}
+      <SocialProfile
+        p={p}
+        set={set}
+        count={total.value ?? allPosts?.length ?? null}
+      />
+      <div className="profileTabs">
+        {["Mídia", "Vídeos", "Ficha"].map((x, i) => {
+          const Icon = [Grid3X3, Clapperboard, ClipboardList][i];
+          return (
+            <button
+              key={x}
+              aria-label={x}
+              aria-pressed={tab === x}
+              onClick={() => set(x)}
+            >
+              <Icon size={22} />
+              {x === "Ficha" && "Ficha"}
+            </button>
+          );
+        })}
       </div>
       {resource.error ? (
         <ReadFailure
@@ -2723,6 +3046,10 @@ function Player() {
         <>
           <section>
             <h2>{p.sport}</h2>
+            <p>
+              {p.height} cm · Pé dominante: {p.dominant}
+            </p>
+            <AthleteInfo p={p} />
             <Contract p={p} />
             <div className="grid">
               <PitchMap p={p} />
@@ -2808,9 +3135,9 @@ function Player() {
               ))}
           </section>
         </>
-      ) : tab === "Mídia" ? (
+      ) : ["Mídia", "Vídeos"].includes(tab) ? (
         posts.length ? (
-          <div className="gallery">
+          <div className="gallery profileGallery">
             {posts.map((x: Row) => (
               <a key={x.id} href={"/post/" + x.id}>
                 <Media mini p={x} />
@@ -2819,7 +3146,7 @@ function Player() {
             ))}
           </div>
         ) : (
-          <Empty title="Sem publicações" />
+          <Empty title={tab === "Vídeos" ? "Sem vídeos" : "Sem publicações"} />
         )
       ) : (
         <section>

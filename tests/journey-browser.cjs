@@ -486,6 +486,7 @@ async function testClips(browser, root) {
     await p
       .getByRole("heading", { name: "Atleta Teste", exact: true })
       .waitFor();
+    await p.getByText("Fazer proposta", { exact: true }).click();
     await p.getByRole("heading", { name: "Propor contratação" }).waitFor();
     await p.locator('input[name="until"]').fill("2027-12-31");
     await p
@@ -517,7 +518,7 @@ async function testClips(browser, root) {
     );
     // The public profile rate can change, but the agreed amount stays private.
     profiles[1].fee_cents = 12000;
-    await a.goto(root + "/atleta/atleta");
+    await a.goto(root + "/atleta/atleta?aba=ficha");
     const privatePanel = a.getByLabel("Condições privadas do contrato");
     await privatePanel
       .getByText("Teste local, 80 reais por partida.")
@@ -534,7 +535,7 @@ async function testClips(browser, root) {
     );
     const count = dealReads.length;
     const guest = await contextFor(browser);
-    await guest.page.goto(root + "/atleta/atleta");
+    await guest.page.goto(root + "/atleta/atleta?aba=ficha");
     await guest.page.getByText("Contrato com o time").waitFor();
     assert.equal(
       await guest.page.getByLabel("Condições privadas do contrato").count(),
@@ -549,7 +550,7 @@ async function testClips(browser, root) {
       fee_cents: null,
     });
     const other = await contextFor(browser, ids.outsider);
-    await other.page.goto(root + "/atleta/atleta");
+    await other.page.goto(root + "/atleta/atleta?aba=ficha");
     await other.page.getByText("Contrato com o time").waitFor();
     assert.equal(
       await other.page.getByLabel("Condições privadas do contrato").count(),

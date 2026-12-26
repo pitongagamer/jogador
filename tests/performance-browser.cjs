@@ -146,6 +146,7 @@ async function mockPage(browser, logged = false) {
           { player: athlete, delta: 200, created: "2026-12-24T20:00:00Z" },
         ]);
       if (table === "posts") {
+        if (method === "HEAD") return reply(null);
         const isMedia = url.searchParams.has("actor");
         if (isMedia && failed.media) {
           failed.media = false;

@@ -487,7 +487,7 @@ export default function PlayersDirectory({
                       ? "Indisponível"
                       : "Com time"}
                 </span>
-                <a className="btn dark" href={href(p)}>
+                <a className="btn dark" href={href(p) + "?aba=ficha"}>
                   Ver ficha <ArrowRight size={14} />
                 </a>
               </div>

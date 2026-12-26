@@ -1873,39 +1873,287 @@ section.opportunityCard {
   color: var(--lime);
   flex-shrink: 0;
 }
-.daily {
+.campaign,
+.guide {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #fff;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.campaign {
+  aspect-ratio: 4/5;
+  width: 100%;
+  max-height: 78dvh;
+  background: #142623;
+  color: white;
+  isolation: isolate;
+}
+.campaign > img,
+.campaign:after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.campaign:after {
+  content: "";
+  background: linear-gradient(#0004, transparent 22%, #0001 37%, #050d0cf5 96%);
+  z-index: -1;
+}
+.campaign0:after {
+  background: linear-gradient(#00170d44, #00170d55, #02120afa);
+}
+.adLabel {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  background: #081610bd;
+  color: white;
+  padding: 5px 10px;
+  border-radius: 18px;
+  font-size: 11px;
+}
+.adCopy {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 20px;
+  background: linear-gradient(transparent, #030705aa);
+}
+.adCopy > b {
+  font-weight: 850;
+  letter-spacing: 0.055em;
+  font-size: 13px;
+  text-transform: uppercase;
+}
+.campaign0 .adCopy > b {
+  color: var(--lime);
+}
+.adCopy h2 {
+  font-size: clamp(29px, 5vw, 46px);
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  color: white;
+  margin: 7px 0 15px;
+  max-width: 12em;
+}
+.adCopy p {
+  color: white;
+  margin: 0 0 14px;
+}
+.swipeUp {
   display: flex;
   align-items: center;
-  gap: 12px;
-  overflow-x: auto;
-  flex-shrink: 0;
-  font-size: 12px;
-  scrollbar-width: thin;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 26px;
+  min-height: 54px;
+  width: 100%;
+  font-size: 14px;
+  background: #ffffff20;
+  backdrop-filter: blur(14px);
+  touch-action: pan-x pinch-zoom;
 }
-.daily strong {
-  flex: none;
-  color: var(--muted);
+.adDetail button {
+  padding: 10px;
 }
-.daily a {
-  flex: 0 0 66px;
-  overflow: hidden;
-  text-align: center;
+.guide > .row {
+  padding: 12px 16px;
 }
-.daily span {
-  display: block;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.daily img,
-.daily video {
-  width: 60px;
-  height: 60px;
+.guide img {
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   object-fit: cover;
-  border: 3px solid #72be33;
-  padding: 2px;
-  background: white;
+  object-position: 50% 26%;
+}
+.guide small {
   display: block;
-  margin: 0 auto 3px;
+  font-size: 12px;
+}
+.guide video {
+  display: block;
+  aspect-ratio: 9/16;
+  width: 100%;
+  max-height: 70dvh;
+  background: #0c1716;
+  object-fit: contain;
+}
+.guideText {
+  padding: 16px;
+}
+.guideText p {
+  margin: 6px 0 12px;
+}
+.guideText a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #286838;
+}
+.highlights {
+  min-width: 0;
+}
+.highlights > b {
+  font-size: 13px;
+}
+.creatorRail {
+  display: flex;
+  overflow-x: auto;
+  gap: 10px;
+  padding: 7px 0;
+}
+.creatorRail button {
+  flex: 0 0 88px;
+  max-width: 88px;
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.creatorRail button > span,
+.portrait {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #baff46, #139c65, #163e32);
+  border-radius: 50%;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 5px;
+}
+.creatorRail .avatar,
+.portrait .avatar {
+  width: 58px;
+  height: 58px;
+  border: 2px solid white;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.creatorRail [aria-expanded="true"] > span {
+  background: #bdc7c5;
+}
+section.socialProfile {
+  gap: 14px;
+  padding: 18px;
+}
+.socialProfile > .spread strong {
+  font-size: 20px;
+  letter-spacing: -0.5px;
+}
+.profileNumbers {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1.25fr repeat(3, 1fr);
+  gap: 6px;
+}
+.profileNumbers button {
+  display: grid;
+  place-items: center;
+  font-size: clamp(11px, 3vw, 14px);
+  font-weight: 400;
+}
+.profileNumbers b {
+  font-size: 19px;
+  line-height: 1.3;
+}
+.portrait {
+  margin: 0;
+  width: clamp(66px, 20vw, 94px);
+  height: auto;
+  aspect-ratio: 1;
+}
+.portrait .avatar {
+  width: 93%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.profileBio {
+  line-height: 1.45;
+  font-size: 14px;
+}
+.profileBio h1 {
+  font-size: 16px;
+  margin: 0;
+  letter-spacing: 0;
+}
+.profileBio a {
+  color: #20634d;
+}
+.profileActions {
+  gap: 7px;
+}
+.profileActions .btn {
+  flex: 1 1 auto;
+  justify-content: center;
+  border-radius: 9px;
+  padding: 9px;
+  font-size: 13px;
+}
+.profileTabs {
+  display: flex;
+  border-bottom: 1px solid #ccd5d1;
+  gap: 0;
+}
+.profileTabs button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+}
+.profileTabs [aria-pressed="true"] {
+  color: var(--ink);
+  border-color: currentColor;
+}
+.profileGallery {
+  gap: 3px;
+  margin-top: -13px;
+}
+.profileGallery a {
+  background: #dfe7e0;
+}
+.profileGallery img,
+.profileGallery video {
+  display: block;
+  aspect-ratio: 3/4;
+  max-height: none;
+  border-radius: 0;
+}
+@media (max-width: 520px) {
+  .profileGallery,
+  .guide,
+  .campaign {
+    margin-inline: -14px;
+    width: calc(100% + 28px);
+    border-radius: 0;
+  }
+  .campaign {
+    max-height: none;
+  }
+  .socialProfile .profileNumbers button {
+    font-size: 11px;
+  }
+  section.socialProfile {
+    padding: 13px;
+  }
+  .adCopy {
+    padding: 16px;
+  }
+}
+
+.profileOffer summary {
+  font-size: 14px;
+  text-align: center;
+  padding: 7px;
+  border-radius: 10px;
+  background: #edf6e1;
+  color: #244827;
 }
