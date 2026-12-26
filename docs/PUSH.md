@@ -15,7 +15,7 @@ const privateKey=JSON.stringify(await crypto.subtle.exportKey("jwk",kp.privateKe
 ```sql
 select cron.schedule('jogador-web-push','*/2 * * * *',
 $$ with clock as (
-  select floor(extract(epoch from now())/60)::bigint::text as minute
+  select floor(extract(epoch from now())/60)::bigint::text as minute_bucket
 ), signer as (
   select decrypted_secret from vault.decrypted_secrets where name='jogador_push_cron'
 )
@@ -23,9 +23,9 @@ select net.http_post(
   url := 'https://jogador.pages.dev/api/push',
   headers := jsonb_build_object(
     'Content-Type','application/json',
-    'X-Jogador-Minute', clock.minute,
+    'X-Jogador-Minute', clock.minute_bucket,
     'X-Jogador-Signature', encode(extensions.hmac(
-      convert_to(clock.minute,'UTF8'), convert_to(signer.decrypted_secret,'UTF8'), 'sha256'
+      convert_to(clock.minute_bucket,'UTF8'), convert_to(signer.decrypted_secret,'UTF8'), 'sha256'
     ), 'hex')
   ),
   body := '{}'::jsonb,
