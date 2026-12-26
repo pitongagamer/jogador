@@ -2527,6 +2527,65 @@ function Guide({ index, video }: { index: number; video: boolean }) {
     </article>
   );
 }
+function BiaTestFeed() {
+  const c = ctx();
+  const [tick, setTick] = state(0);
+  effect(() => {
+    const timer = setInterval(() => setTick((n) => n + 1), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  const resource = useRows(
+    "bia-public:" + c.revision + ":" + tick,
+    () =>
+      read(
+        db
+          .from("bia_test_posts")
+          .select("id,caption,media_kind,created")
+          .order("created", { ascending: false })
+          .limit(3),
+      ),
+    "bia-public",
+  );
+  if (resource.error || !resource.value?.length) return null;
+  return (
+    <>
+      {resource.value.map((post: Row) => (
+        <article className="guide" key={post.id}>
+          <div className="row">
+            <img src="/campo/bia.webp" alt="" loading="lazy" />
+            <div>
+              <b>Bia Reis</b>
+              <small>Personagem IA · Publicação de teste</small>
+            </div>
+          </div>
+          {post.media_kind === "video" ? (
+            <video
+              aria-label="Vídeo da Bia (teste)"
+              src="/campo/bia.mp4"
+              controls
+              muted
+              playsInline
+              preload="none"
+              poster="/campo/bia.webp"
+            />
+          ) : (
+            <img
+              className="biaPostPhoto"
+              src="/campo/bia.webp"
+              alt="Bia Reis, personagem virtual do Jogador"
+              loading="lazy"
+            />
+          )}
+          <div className="guideText">
+            <p>{post.caption}</p>
+            <small>{new Date(post.created).toLocaleString("pt-BR")}</small>
+          </div>
+        </article>
+      ))}
+    </>
+  );
+}
+
 function Timeline({ list, pending, discover, following }: any) {
   const c = ctx();
   const items: React.ReactNode[] = [];
@@ -2553,9 +2612,12 @@ function Timeline({ list, pending, discover, following }: any) {
   }
   ordered.forEach((p: Row, i: number) => {
     items.push(<MediaFeed key={p.id} post={p} pending={pending} />);
+    if (discover && i === 0) items.push(<BiaTestFeed key="bia-test-posts" />);
     if (discover && i % 3 === 0 && slot < cards.length)
       items.push(cards[slot++]);
   });
+  if (discover && !list.length)
+    items.push(<BiaTestFeed key="bia-test-posts" />);
   if (discover && list.length < 10) items.push(...cards.slice(slot));
   return <>{items}</>;
 }
@@ -4156,6 +4218,246 @@ function RecordEditor({ m, contract }: any) {
     </details>
   );
 }
+function BiaAdmin() {
+  const [config, setConfig] = state<Row | null>(null),
+    [enabled, setEnabled] = state(false),
+    [interval, setIntervalHours] = state(24),
+    [captions, setCaptions] = state(""),
+    [media, setMedia] = state("photo"),
+    [busy, setBusy] = state(false),
+    [notice, setNotice] = state(""),
+    [error, setError] = state(false),
+    [confirmClear, setConfirmClear] = state(false);
+  const c = ctx();
+  function loadConfig(row: Row) {
+    if (!row) throw new Error("Configuração indisponível");
+    setConfig(row);
+    setEnabled(row.enabled);
+    setIntervalHours(row.interval_hours);
+    setCaptions(row.captions.join("\n"));
+    setMedia(row.media_kind);
+  }
+  effect(() => {
+    if (c.plan !== "ADM") return;
+    let active = true;
+    setError(false);
+    read(db.rpc("bia_admin", { p_action: "read" }))
+      .then((row) => {
+        if (active) loadConfig(row);
+      })
+      .catch(() => {
+        if (active) setError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [c.uid, c.plan]);
+  async function act(action: string) {
+    if (busy || c.plan !== "ADM") return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const messages = captions
+        .split("\n")
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (
+        action === "save" &&
+        (messages.length < 1 ||
+          messages.length > 12 ||
+          messages.some((x) => x.length > 1000))
+      ) {
+        throw new Error(
+          "Informe de 1 a 12 legendas, de até 1000 caracteres cada.",
+        );
+      }
+      const row = await read(
+        db.rpc(
+          "bia_admin",
+          action === "save"
+            ? {
+                p_action: action,
+                p_enabled: enabled,
+                p_interval_hours: interval,
+                p_captions: messages,
+                p_media_kind: media,
+              }
+            : { p_action: action },
+        ),
+      );
+      loadConfig(row);
+      setNotice(
+        action === "save"
+          ? "Configuração salva."
+          : action === "publish"
+            ? "Publicação de teste criada!"
+            : "Testes da Bia apagados e automação desativada.",
+      );
+      setConfirmClear(false);
+    } catch (e: any) {
+      setNotice(e?.message || "Não foi possível concluir a ação.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (c.plan !== "ADM") return null;
+  return (
+    <section className="biaAdmin">
+      <div className="row">
+        <img src="/campo/bia.webp" alt="" />
+        <div>
+          <h2>Bia IA · Conteúdo de teste</h2>
+          <small>Personagem virtual, sem conta real</small>
+        </div>
+      </div>
+      {error ? (
+        <p role="alert">
+          Automação indisponível. Aplique a migração 006 antes de gerenciar a
+          Bia.
+        </p>
+      ) : !config ? (
+        <Loading />
+      ) : (
+        <>
+          <p>
+            Agende legendas e mídia para o feed Para você. A publicação é
+            marcada como teste e não usa créditos de IA.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void act("save");
+            }}
+          >
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+              />{" "}
+              Ativar postagem automática
+            </label>
+            <label>
+              Intervalo (horas)
+              <input
+                aria-label="Intervalo (horas)"
+                type="number"
+                required
+                min={1}
+                max={168}
+                step={1}
+                value={interval}
+                onChange={(e) => setIntervalHours(Number(e.target.value))}
+              />
+            </label>
+            <label>
+              Mídia
+              <select value={media} onChange={(e) => setMedia(e.target.value)}>
+                <option value="photo">Foto da Bia</option>
+                <option value="video">Vídeo tutorial da Bia</option>
+              </select>
+            </label>
+            <label>
+              Legendas (uma por linha, máximo 12)
+              <textarea
+                rows={6}
+                value={captions}
+                onChange={(e) => setCaptions(e.target.value)}
+                required
+                maxLength={12012}
+              />
+            </label>
+            <button type="submit" className="btn green" disabled={busy}>
+              Salvar configuração
+            </button>
+          </form>
+          <details>
+            <summary>Prévia da primeira legenda</summary>
+            <article className="guide">
+              <div className="row">
+                <img src="/campo/bia.webp" alt="" />
+                <div>
+                  <b>Bia Reis</b>
+                  <small>Personagem IA · Publicação de teste</small>
+                </div>
+              </div>
+              {media === "video" ? (
+                <video
+                  src="/campo/bia.mp4"
+                  controls
+                  muted
+                  playsInline
+                  preload="none"
+                  poster="/campo/bia.webp"
+                />
+              ) : (
+                <img
+                  className="biaPostPhoto"
+                  src="/campo/bia.webp"
+                  alt="Bia Reis"
+                />
+              )}
+              <div className="guideText">
+                <p>
+                  {captions
+                    .split("\n")
+                    .map((x) => x.trim())
+                    .find(Boolean) || "Escreva uma legenda para testar."}
+                </p>
+              </div>
+            </article>
+          </details>
+          <small role="status">
+            Status salvo: {config.enabled ? "Ativa" : "Desativada"}. Próxima:{" "}
+            {config.next_run
+              ? new Date(config.next_run).toLocaleString("pt-BR")
+              : "Sem agenda"}
+            . Última:{" "}
+            {config.last_run
+              ? new Date(config.last_run).toLocaleString("pt-BR")
+              : "Nenhuma"}
+            .
+          </small>
+          <small>
+            O agendamento depende da tarefa Supabase Cron. Salve os ajustes
+            antes de publicar o teste.
+          </small>
+          <div className="row">
+            <button
+              className="btn"
+              type="button"
+              disabled={busy}
+              onClick={() => act("publish")}
+            >
+              Publicar teste agora
+            </button>
+            <button
+              className="btn"
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmClear(true)}
+            >
+              Limpar testes
+            </button>
+          </div>
+          {confirmClear && (
+            <div role="alert">
+              <p>
+                Remover todas as publicações de teste da Bia e desligar o
+                agendamento? Os posts dos atletas não serão alterados.
+              </p>
+              <button disabled={busy} onClick={() => act("clear")}>
+                Confirmar limpeza
+              </button>{" "}
+              <button onClick={() => setConfirmClear(false)}>Cancelar</button>
+            </div>
+          )}
+          {notice && <p role="status">{notice}</p>}
+        </>
+      )}
+    </section>
+  );
+}
 function ClubMenu() {
   const c = ctx(),
     adm = c.plan === "ADM",
@@ -4207,7 +4509,14 @@ function ClubMenu() {
         </div>
       </section>
       <div className="tabs clubtabs">
-        {["Elenco", "Avaliações", "Contratos", "Jogos", "Gestão"].map((x) => (
+        {[
+          "Elenco",
+          "Avaliações",
+          "Contratos",
+          "Jogos",
+          "Gestão",
+          ...(adm ? ["Bia IA"] : []),
+        ].map((x) => (
           <button
             className={tab === x ? "on" : ""}
             key={x}
@@ -4217,7 +4526,9 @@ function ClubMenu() {
           </button>
         ))}
       </div>
-      {tab === "Jogos" ? (
+      {tab === "Bia IA" && adm ? (
+        <BiaAdmin />
+      ) : tab === "Jogos" ? (
         <Games teamId={t?.id} />
       ) : !t ? (
         <Empty title={tab === "Gestão" ? "Crie seu time para começar" : tab}>
