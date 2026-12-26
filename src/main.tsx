@@ -1,3 +1,4 @@
+import PushSettings, { signOutWithPush } from "./PushSettings";
 import { AuthScreen } from "./AuthScreen";
 import { safeReturnPath } from "./authPolicy.mjs";
 import {
@@ -473,7 +474,7 @@ function App() {
                   <small className="signedInPending">Seu perfil</small>
                   <button
                     type="button"
-                    onClick={() => run(() => read(db.auth.signOut()))}
+                    onClick={() => run(() => signOutWithPush())}
                   >
                     Sair
                   </button>
@@ -575,7 +576,7 @@ function App() {
                 type="button"
                 onClick={() => {
                   openMobileMenu(false);
-                  run(() => read(db.auth.signOut()));
+                  run(() => signOutWithPush());
                 }}
               >
                 <LogOut /> Sair
@@ -619,7 +620,7 @@ function App() {
                     <Shield /> Gestão do time
                   </a>
                 )}
-                <button onClick={() => run(() => read(db.auth.signOut()))}>
+                <button onClick={() => run(() => signOutWithPush())}>
                   <LogOut /> Sair
                 </button>
               </>
@@ -1082,7 +1083,7 @@ function Onboarding() {
         </small>
         <Submit>{me.id ? "Salvar perfil" : "Concluir cadastro"}</Submit>
       </form>
-      <button onClick={() => db.auth.signOut()}>Sair</button>
+      <button onClick={() => signOutWithPush()}>Sair</button>
     </section>
   );
 }
@@ -3054,7 +3055,7 @@ function SocialProfile({
                   ? "Meu time"
                   : "Jogador Pro"}
             </a>
-            <button onClick={() => db.auth.signOut()}>Sair</button>
+            <button onClick={() => signOutWithPush()}>Sair</button>
           </>
         ) : (
           <>
@@ -3785,6 +3786,7 @@ function Notices() {
   const c = ctx();
   return (
     <>
+      <PushSettings uid={c.uid} />
       <div className="spread">
         <h1>Notificações</h1>
         <button

@@ -79,3 +79,24 @@ self.addEventListener("fetch", (event) => {
     })(),
   );
 });
+
+// Generic notification: no actor name, message, or other private data on lock screen.
+self.addEventListener("push", event => {
+  event.waitUntil(self.registration.showNotification("Jogador", {
+    body:"Você tem novas interações. Abra o Jogador para ver.",
+    icon:"/icon.svg",tag:"jogador-interactions",data:{path:"/avisos"}
+  }));
+});
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil((async()=>{
+    const path = "/avisos";
+    const windows = await self.clients.matchAll({type:"window",includeUncontrolled:true});
+    for (const client of windows) {
+      if(new URL(client.url).origin===self.location.origin) {
+        await client.navigate(path); await client.focus(); return;
+      }
+    }
+    await self.clients.openWindow(path);
+  })());
+});

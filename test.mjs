@@ -12,6 +12,7 @@ try {
   await db.exec(fs.readFileSync("supabase/005_recruitment_guard.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/006_bia_automation.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/007_post_reactions.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/008_push_notifications.sql", "utf8"));
 } catch (e) {
   console.error(e.message, e.position);
   process.exit(1);
@@ -410,6 +411,12 @@ console.log(
 );
 
 // Legacy likes are hearts; one reaction per real publication; changes notify once.
+await login(users[0]);
+await sql("select push_device('register',$1,$2,$3)", [
+  "https://fcm.googleapis.com/fcm/send/integrated",
+  "A".repeat(87),
+  "B".repeat(22),
+]);
 await login(users[1]);
 await sql("insert into public.post_likes(actor,post) values($1,$2)", [
   users[1],
@@ -506,3 +513,19 @@ assert.deepEqual(
 console.log(
   "OK: reações, legado coração, RLS, unicidade, remoção, notificação sem duplicação e auto-notificação bloqueada",
 );
+
+// Exactly the three existing reaction notices produce a single coalesced device signal.
+await db.exec("reset role;set role service_role");
+const [push] = await sql("select * from push_claim()");
+assert.equal(Number(push.generation), 3);
+assert.equal((await sql("select * from push_claim()")).length, 0);
+await sql("select push_finish($1,$2,$3,'sent')", [
+  push.id,
+  push.lease_id,
+  push.generation,
+]);
+assert.equal((await sql("select * from push_claim()")).length, 0);
+console.log(
+  "OK: integrated emoji to push queue, no duplicate signal or self alerts",
+);
+await db.close();
