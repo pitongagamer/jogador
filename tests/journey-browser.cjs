@@ -494,6 +494,36 @@ async function testBia(browser, root) {
     const card = normal.page
       .locator("article.guide")
       .filter({ hasText: "Teste da Bia no navegador" });
+    const photo = card.locator("img.biaPostPhoto");
+    await photo.scrollIntoViewIfNeeded();
+    await normal.page.waitForFunction(() => {
+      const image = document.querySelector("img.biaPostPhoto");
+      return image?.complete && image.naturalWidth > 100;
+    });
+    for (const width of [360, 1280]) {
+      await normal.page.setViewportSize({ width, height: 800 });
+      const dimensions = await photo.evaluate((img) => {
+        const style = getComputedStyle(img);
+        const card = img.closest("article");
+        const avatar = card.querySelector(".row img");
+        return {
+          media: img.getBoundingClientRect().width,
+          card: card.clientWidth,
+          mediaHeight: img.getBoundingClientRect().height,
+          avatar: avatar.getBoundingClientRect().width,
+          avatarHeight: avatar.getBoundingClientRect().height,
+          radius: style.borderRadius,
+          fit: style.objectFit,
+        };
+      });
+      assert(dimensions.media >= dimensions.card - 2, "Photo fills card");
+      assert(dimensions.mediaHeight > 200, "Photo is not a tiny avatar");
+      assert.equal(dimensions.radius, "0px");
+      assert.equal(dimensions.fit, "contain");
+      assert.equal(dimensions.avatar, 44);
+      assert.equal(dimensions.avatarHeight, 44);
+    }
+    await normal.page.setViewportSize({ width: 360, height: 800 });
     await card.getByRole("button", { name: "Ouvir a Bia" }).click();
     assert.deepEqual(
       await normal.page.evaluate(() => window.biaSpeechEvents[0]),

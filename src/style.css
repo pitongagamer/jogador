@@ -1965,7 +1965,7 @@ section.opportunityCard {
 .guide > .row {
   padding: 12px 16px;
 }
-.guide img {
+.guide > .row > img {
   width: 44px;
   height: 44px;
   border-radius: 50%;
@@ -2158,11 +2158,16 @@ section.socialProfile {
   color: #244827;
 }
 
-.biaPostPhoto {
+.guide > .biaPostPhoto {
   display: block;
   width: 100%;
-  max-height: 560px;
-  object-fit: cover;
+  height: auto;
+  aspect-ratio: 9/16;
+  max-height: 70dvh;
+  border-radius: 0;
+  object-fit: contain;
+  object-position: center;
+  background: #0c1716;
 }
 .biaAdmin {
   display: grid;
