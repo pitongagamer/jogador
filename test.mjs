@@ -11,6 +11,7 @@ try {
   await db.exec(fs.readFileSync("supabase/004_team_social.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/005_recruitment_guard.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/006_bia_automation.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/007_post_reactions.sql", "utf8"));
 } catch (e) {
   console.error(e.message, e.position);
   process.exit(1);
@@ -406,4 +407,102 @@ assert.equal(
 );
 console.log(
   "OK: Bia separada de contas e posts; ADM, agendamento, rotação, deduplicação e pausa",
+);
+
+// Legacy likes are hearts; one reaction per real publication; changes notify once.
+await login(users[1]);
+await sql("insert into public.post_likes(actor,post) values($1,$2)", [
+  users[1],
+  personal,
+]);
+assert.equal(
+  (
+    await sql("select kind from public.post_likes where actor=$1 and post=$2", [
+      users[1],
+      personal,
+    ])
+  )[0].kind,
+  "heart",
+);
+await assert.rejects(
+  sql("insert into public.post_likes(actor,post,kind) values($1,$2,'fire')", [
+    users[1],
+    personal,
+  ]),
+);
+await assert.rejects(
+  sql(
+    "update public.post_likes set kind='invalid' where actor=$1 and post=$2",
+    [users[1], personal],
+  ),
+);
+await sql(
+  "update public.post_likes set kind='fire' where actor=$1 and post=$2",
+  [users[1], personal],
+);
+await sql(
+  "update public.post_likes set kind='fire' where actor=$1 and post=$2",
+  [users[1], personal],
+);
+await login(users[2]);
+assert.equal(
+  (
+    await sql(
+      "update public.post_likes set kind='clap' where actor=$1 and post=$2 returning kind",
+      [users[1], personal],
+    )
+  ).length,
+  0,
+);
+await assert.rejects(
+  sql("insert into public.post_likes(actor,post,kind) values($1,$2,'wow')", [
+    users[1],
+    personal,
+  ]),
+);
+await sql(
+  "insert into public.post_likes(actor,post,kind) values($1,$2,'clap')",
+  [users[2], personal],
+);
+await login(users[0]);
+assert.equal(
+  (
+    await sql(
+      "select count(*)::int n from public.notifications where target=$1 and path=$2",
+      [users[0], "/post/" + personal],
+    )
+  )[0].n,
+  3,
+);
+await sql(
+  "insert into public.post_likes(actor,post,kind) values($1,$2,'football')",
+  [users[0], personal],
+);
+assert.equal(
+  (
+    await sql(
+      "select count(*)::int n from public.notifications where target=$1 and path=$2",
+      [users[0], "/post/" + personal],
+    )
+  )[0].n,
+  3,
+);
+await login(users[1]);
+await sql("delete from public.post_likes where actor=$1 and post=$2", [
+  users[1],
+  personal,
+]);
+await login(users[0]);
+assert.deepEqual(
+  await sql(
+    "select kind,count(*)::int n from public.post_likes where post=$1 group by kind order by kind",
+    [personal],
+  ),
+  [
+    { kind: "clap", n: 1 },
+    { kind: "football", n: 1 },
+  ],
+);
+console.log(
+  "OK: reações, legado coração, RLS, unicidade, remoção, notificação sem duplicação e auto-notificação bloqueada",
 );

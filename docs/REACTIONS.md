@@ -1,0 +1,5 @@
+# Reações às publicações
+
+Aplique `supabase/007_post_reactions.sql` depois de 006 antes de publicar o frontend. O banco mantém os likes já existentes como coração. A chave primária actor/post impede que a mesma pessoa tenha mais de uma reação simultânea no mesmo post. O coração e o toque duplo continuam funcionando; o seletor de emoji permite escolher ou trocar a reação, tocar novamente remove. Notificações de coração seguem o mecanismo existente; emojis enviam uma notificação por mudança real ao autor pessoal ou aos capitães atuais do clube, sem notificação para o próprio usuário. As publicações de Bia são demonstrativas e não participam de reações ou contagem de atletas.
+
+Teste local: `npm test`, `npm run build`, `tests/performance-browser.cjs`, `tests/journey-browser.cjs`. Os testes de browser usam dados simulados e verificam também o seletor no tamanho de tela móvel. O rollback do frontend é compatível com o banco atualizado para os corações, porém o frontend anterior não diferencia emojis em seu contador; prefira publicar a migração e o frontend na mesma janela.

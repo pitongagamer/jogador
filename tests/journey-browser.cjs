@@ -385,6 +385,15 @@ async function testClips(browser, root) {
     await p.touchscreen.tap(140, 330);
     await p.touchscreen.tap(140, 330);
     await p.waitForTimeout(500);
+    await d.getByRole("button", { name: "Reagir com emoji" }).click();
+    const picker = await d
+      .getByRole("group", { name: "Escolha sua reação" })
+      .boundingBox();
+    assert(
+      picker.x >= 0 && picker.x + picker.width <= 360,
+      "clip emoji menu inside viewport",
+    );
+    await d.getByRole("button", { name: "Reagir com emoji" }).click();
     await d.getByLabel("Comentários", { exact: true }).click();
     await d.getByPlaceholder("Comente o lance").waitFor();
     await d.getByLabel("Fechar comentários").click();

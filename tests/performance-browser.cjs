@@ -164,7 +164,15 @@ async function mockPage(browser, logged = false) {
         );
       }
       if (table === "post_likes" && method === "POST") {
-        posts[0].post_likes.push({ actor: uid });
+        posts[0].post_likes.push({
+          actor: uid,
+          kind: req.postDataJSON().kind || "heart",
+        });
+        return reply(null);
+      }
+      if (table === "post_likes" && method === "PATCH") {
+        const row = posts[0].post_likes.find((r) => r.actor === uid);
+        if (row) row.kind = req.postDataJSON().kind;
         return reply(null);
       }
       if (table === "post_likes" && method === "DELETE") {
@@ -255,6 +263,41 @@ async function mockPage(browser, logged = false) {
       .locator('button[aria-label="Curtir"][aria-pressed="false"]')
       .waitFor();
     assert.equal(u.reads.player_directory, before);
+    await u.page.setViewportSize({ width: 360, height: 800 });
+    await u.page.getByRole("button", { name: "Reagir com emoji" }).click();
+    const picker = await u.page
+      .getByRole("group", { name: "Escolha sua reação" })
+      .boundingBox();
+    assert(
+      picker.x >= 0 && picker.x + picker.width <= 360,
+      "emoji menu should remain inside mobile viewport",
+    );
+    await u.page.getByRole("button", { name: "Fogo (0)", exact: true }).click();
+    await u.page
+      .locator('button[aria-label="Reagir com emoji"][aria-pressed="true"]')
+      .waitFor();
+    await u.page.getByRole("button", { name: "Reagir com emoji" }).click();
+    await u.page
+      .getByRole("button", { name: "Fogo (1)", exact: true })
+      .waitFor();
+    await u.page
+      .getByRole("button", { name: "Aplausos (0)", exact: true })
+      .click();
+    await u.page.getByRole("button", { name: "Reagir com emoji" }).click();
+    await u.page
+      .getByRole("button", { name: "Aplausos (1)", exact: true })
+      .waitFor();
+    await u.page
+      .getByRole("button", { name: "Fogo (0)", exact: true })
+      .waitFor();
+    await u.page
+      .getByRole("button", { name: "Aplausos (1)", exact: true })
+      .click();
+    await u.page
+      .locator('button[aria-label="Reagir com emoji"][aria-pressed="false"]')
+      .waitFor();
+    assert.equal(u.reads.player_directory, before);
+    await u.page.setViewportSize({ width: 1280, height: 800 });
     await u.page.getByRole("button", { name: "Salvar", exact: true }).click();
     await u.page
       .getByRole("navigation")

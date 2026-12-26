@@ -1862,7 +1862,7 @@ function Clips({ close, nearby }: { close: () => void; nearby?: Row }) {
       const query = () =>
         db
           .from("posts")
-          .select("*,post_likes(actor),post_comments(*)")
+          .select("*,post_likes(*),post_comments(*)")
           .eq("video", true)
           .order("created", { ascending: false })
           .order("id");
@@ -2085,20 +2085,142 @@ function ClipVideo({ p, clip, like, blocked }: any) {
   );
 }
 
+const REACTIONS = [
+  ["heart", "❤️", "Coração"],
+  ["fire", "🔥", "Fogo"],
+  ["clap", "👏", "Aplausos"],
+  ["laugh", "😂", "Risada"],
+  ["wow", "😮", "Surpresa"],
+  ["sad", "😢", "Triste"],
+  ["football", "⚽", "Futebol"],
+] as const;
+function ReactionControl({
+  reactions,
+  selected,
+  choose,
+  disabled,
+}: {
+  reactions: Row[];
+  selected?: string;
+  choose: (kind: string) => void;
+  disabled: boolean;
+}) {
+  const [expanded, setExpanded] = state(false);
+  const box = React.useRef<HTMLDivElement>(null);
+  effect(() => {
+    if (!expanded) return;
+    const outside = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setExpanded(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setExpanded(false);
+        box.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [expanded]);
+  const active = REACTIONS.find(([kind]) => kind === selected);
+  const kinds = REACTIONS.map(([kind, glyph]) => ({
+    kind,
+    glyph,
+    count: reactions.filter((r) => (r.kind || "heart") === kind).length,
+  }));
+  const otherCount = reactions.filter(
+    (r) => r.kind && r.kind !== "heart",
+  ).length;
+  return (
+    <div className="reactionControl" ref={box}>
+      <button
+        aria-label="Reagir com emoji"
+        aria-expanded={expanded}
+        aria-pressed={!!active && active[0] !== "heart"}
+        disabled={disabled}
+        onClick={() => setExpanded((x) => !x)}
+      >
+        <span aria-hidden="true">
+          {active && active[0] !== "heart" ? active[1] : "😊"}
+        </span>
+        {otherCount}
+      </button>
+      {expanded && (
+        <div
+          className="reactionMenu"
+          role="group"
+          aria-label="Escolha sua reação"
+        >
+          {REACTIONS.map(([kind, glyph, label]) => (
+            <button
+              type="button"
+              key={kind}
+              aria-label={
+                label + " (" + kinds.find((x) => x.kind === kind)!.count + ")"
+              }
+              aria-pressed={selected === kind}
+              disabled={disabled}
+              onClick={() => {
+                choose(kind);
+                setExpanded(false);
+              }}
+            >
+              <span aria-hidden="true">{glyph}</span>
+              <span>{kinds.find((x) => x.kind === kind)!.count}</span>
+            </button>
+          ))}
+          <small>Toque novamente para remover</small>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MediaFeed({ post: p, pending = false, clip }: any) {
   const [burst, animate] = state(0);
   const c = ctx(),
     [open, set] = state(c.page === "post"),
-    likes = p.post_likes || [],
+    reactions = p.post_likes || [],
+    likes = reactions.filter((x: Row) => !x.kind || x.kind === "heart"),
+    ownReaction = reactions.find((x: Row) => x.actor === c.uid),
+    selectedReaction = ownReaction ? ownReaction.kind || "heart" : undefined,
     comments = p.post_comments || [],
     saved = c.saves?.some((x: Row) => x.post === p.id),
     liked = likes.some((x: Row) => x.actor === c.uid),
     game = find(c.matches, p.game),
     h = find(c.team_challenges, game?.challenge);
+  function react(kind: string) {
+    if (pending || c.busy || !c.requireUser()) return;
+    c.run(
+      () =>
+        read(
+          selectedReaction === kind
+            ? db.from("post_likes").delete().eq("actor", c.uid).eq("post", p.id)
+            : ownReaction
+              ? db
+                  .from("post_likes")
+                  .update({ kind })
+                  .eq("actor", c.uid)
+                  .eq("post", p.id)
+              : db
+                  .from("post_likes")
+                  .insert({
+                    actor: c.uid,
+                    post: p.id,
+                    ...(kind === "heart" ? {} : { kind }),
+                  }),
+        ),
+      false,
+    );
+  }
   function like() {
     if (pending || c.busy) return;
     animate((x) => x + 1);
-    if (!liked) toggle("post_likes", "post", p.id, c, false);
+    if (!liked) react("heart");
   }
   return (
     <section className={clip ? "clipPost" : "post"}>
@@ -2149,11 +2271,18 @@ function MediaFeed({ post: p, pending = false, clip }: any) {
           aria-label="Curtir"
           aria-pressed={liked}
           disabled={pending || c.busy}
-          onClick={() => toggle("post_likes", "post", p.id, c, liked)}
+          onClick={() => react("heart")}
         >
           <Heart fill={liked ? "#eb543a" : "none"} />
           {likes.length}
         </button>
+        <ReactionControl
+          key={p.id}
+          reactions={reactions}
+          selected={selectedReaction}
+          choose={react}
+          disabled={pending || c.busy}
+        />
         <button aria-label="Comentários" onClick={() => set(!open)}>
           <MessageCircle />
           {comments.length}
@@ -2704,7 +2833,7 @@ function Feed() {
     async () => {
       let q = db
         .from("posts")
-        .select("*,post_likes(actor),post_comments(*)")
+        .select("*,post_likes(*),post_comments(*)")
         .order("created", { ascending: false })
         .limit(limit);
       if (one) q = q.eq("id", c.sub);
