@@ -2314,7 +2314,11 @@ function MediaFeed({ post: p, pending = false, clip }: any) {
     if (!liked) react("heart");
   }
   return (
-    <section className={clip ? "clipPost" : "post"}>
+    <section
+      className={clip ? "clipPost" : "post"}
+      data-feed-kind="post"
+      data-feed-created={p.created}
+    >
       {clip ? <ClipVideo p={p} clip={clip} like={like} blocked={open} /> : null}
       {!!burst && (
         <Heart
@@ -2709,119 +2713,14 @@ const hosts = [
     body: "Procure atletas disponíveis na sua cidade. Confira o cachê na ficha e, se você for capitão, envie uma proposta com data e condições da partida.",
   },
 ];
-let currentBiaSpeech: SpeechSynthesisUtterance | null = null;
-let stopCurrentBiaSpeech: (() => void) | null = null;
-function BiaVoice({ text }: { text: string }) {
-  const supported =
-    typeof window !== "undefined" &&
-    "speechSynthesis" in window &&
-    "SpeechSynthesisUtterance" in window;
-  const [speaking, setSpeaking] = state(false);
-  const [unavailable, setUnavailable] = state(false);
-  const current = React.useRef<SpeechSynthesisUtterance | null>(null);
-  function stop() {
-    const own = current.current;
-    current.current = null;
-    if (own && currentBiaSpeech === own) {
-      currentBiaSpeech = null;
-      stopCurrentBiaSpeech = null;
-      window.speechSynthesis.cancel();
-    }
-    setSpeaking(false);
-  }
-  effect(() => {
-    const hide = () => {
-      if (document.hidden) stop();
-    };
-    document.addEventListener("visibilitychange", hide);
-    return () => {
-      document.removeEventListener("visibilitychange", hide);
-      const own = current.current;
-      current.current = null;
-      if (own && currentBiaSpeech === own) {
-        currentBiaSpeech = null;
-        stopCurrentBiaSpeech = null;
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, [text]);
-  function play() {
-    if (!supported) return;
-    if (speaking) {
-      stop();
-      return;
-    }
-    try {
-      stopCurrentBiaSpeech?.();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = "pt-BR";
-      const pt = window.speechSynthesis
-        .getVoices()
-        .filter((v) => /^pt[-_]br$/i.test(v.lang));
-      const female = (v: SpeechSynthesisVoice) =>
-        /francisca|luciana|maria|fernanda|female|joana|helena/i.test(v.name);
-      const voice =
-        pt.find((v) => v.localService && female(v)) ||
-        pt.find((v) => v.localService) ||
-        pt.find(female) ||
-        pt[0];
-      if (voice) utter.voice = voice;
-      function finished() {
-        if (currentBiaSpeech === utter) {
-          currentBiaSpeech = null;
-          stopCurrentBiaSpeech = null;
-        }
-        if (current.current === utter) {
-          current.current = null;
-          setSpeaking(false);
-        }
-      }
-      utter.onend = finished;
-      utter.onerror = () => {
-        const active = current.current === utter;
-        finished();
-        if (active) setUnavailable(true);
-      };
-      current.current = utter;
-      currentBiaSpeech = utter;
-      stopCurrentBiaSpeech = stop;
-      setUnavailable(false);
-      setSpeaking(true);
-      window.speechSynthesis.speak(utter);
-    } catch {
-      stop();
-      setUnavailable(true);
-    }
-  }
-  if (!supported)
-    return (
-      <small>Áudio indisponível neste navegador. Leia a legenda acima.</small>
-    );
-  return (
-    <div className="row biaVoice">
-      <button
-        className="btn"
-        type="button"
-        aria-pressed={speaking}
-        onClick={play}
-      >
-        {speaking ? "Parar áudio da Bia" : "Ouvir a Bia"}
-      </button>
-      <small>
-        {unavailable
-          ? "Não foi possível reproduzir; leia a legenda."
-          : "Voz sintetizada no dispositivo"}
-      </small>
-    </div>
-  );
-}
-
+const BIA_POSTER = "/campo/bia.webp?v=20261226";
+const BIA_INTRO = "/campo/bia-intro.mp4?v=20261226";
 function Guide({ index, video }: { index: number; video: boolean }) {
   const host = hosts[index],
     ref = React.useRef<HTMLVideoElement>(null);
   effect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || host.id === "bia") return;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (
@@ -2840,7 +2739,11 @@ function Guide({ index, video }: { index: number; video: boolean }) {
   return (
     <article className="guide">
       <div className="row">
-        <img src={"/campo/" + host.id + ".webp"} alt="" loading="lazy" />
+        <img
+          src={host.id === "bia" ? BIA_POSTER : "/campo/" + host.id + ".webp"}
+          alt=""
+          loading="lazy"
+        />
         <div>
           <b>{host.name}</b>
           <small>Personagem virtual · Jogador</small>
@@ -2851,17 +2754,18 @@ function Guide({ index, video }: { index: number; video: boolean }) {
           aria-label={host.title}
           playsInline
           controls
-          muted
+          muted={host.id !== "bia"}
           preload="none"
-          poster={"/campo/" + host.id + ".webp"}
+          poster={
+            host.id === "bia" ? BIA_POSTER : "/campo/" + host.id + ".webp"
+          }
           ref={ref}
-          src={"/campo/" + host.id + ".mp4"}
+          src={host.id === "bia" ? BIA_INTRO : "/campo/" + host.id + ".mp4"}
         />
       ) : null}
       <div className="guideText">
         <h3>{video ? host.title : host.post}</h3>
         <p>{video ? host.tip : host.body}</p>
-        {host.id === "bia" && <BiaVoice text={video ? host.tip : host.body} />}
         <a href={host.path}>
           {host.action} <ArrowRight size={17} />
         </a>
@@ -2937,6 +2841,77 @@ function BiaDeleteButton({
     </div>
   );
 }
+function BiaPostCard({
+  post,
+  manage = false,
+  onDeleted,
+}: {
+  post: Row;
+  manage?: boolean;
+  onDeleted: () => void;
+}) {
+  const c = ctx();
+  return (
+    <article
+      className={manage ? "biaManagedPost" : "guide"}
+      data-feed-kind="bia"
+      data-feed-created={post.created}
+    >
+      <div className="row">
+        <img src={BIA_POSTER} alt="" loading="lazy" />
+        <div>
+          <b>Bia Reis</b>
+          <small>Personagem IA · Publicação de teste</small>
+        </div>
+      </div>
+      {manage ? null : post.media_kind === "video" ? (
+        <video
+          aria-label="Apresentação narrada da Bia (teste)"
+          src={BIA_INTRO}
+          controls
+          playsInline
+          preload="none"
+          poster={BIA_POSTER}
+        />
+      ) : (
+        <img
+          className="biaPostPhoto"
+          src={BIA_POSTER}
+          alt="Bia Reis, personagem virtual do Jogador"
+          loading="lazy"
+        />
+      )}
+      <div className="guideText">
+        <p>{post.caption}</p>
+        <small>
+          {post.manual_test ? "Teste manual · " : ""}
+          {new Date(post.created).toLocaleString("pt-BR")}
+        </small>
+        {c.plan === "ADM" && !c.teamProfile && (
+          <BiaDeleteButton post={post} onDeleted={onDeleted} />
+        )}
+      </div>
+    </article>
+  );
+}
+
+function useFeedRefresh(enabled: boolean) {
+  const [tick, setTick] = state(0);
+  effect(() => {
+    if (!enabled) return;
+    const refresh = () => {
+      if (!document.hidden) setTick((n) => n + 1);
+    };
+    const timer = setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [enabled]);
+  return tick;
+}
+
 function BiaTestFeed({
   manage = false,
   refresh = 0,
@@ -2945,90 +2920,86 @@ function BiaTestFeed({
   refresh?: number;
 }) {
   const c = ctx();
-  const [tick, setTick] = state(0);
+  const tick = useFeedRefresh(manage);
   const [removed, setRemoved] = state<string[]>([]);
-  effect(() => {
-    const timer = setInterval(() => setTick((n) => n + 1), 60000);
-    return () => clearInterval(timer);
-  }, []);
   const resource = useRows(
-    "bia-public:" + c.revision + ":" + tick + ":" + refresh + ":" + manage,
+    "bia-public:" + c.revision + ":" + tick + ":" + refresh,
     () =>
-      read(
-        db
-          .from("bia_test_posts")
-          .select("*")
-          .order("created", { ascending: false })
-          .limit(manage ? 30 : 3),
-      ),
+      manage && c.plan === "ADM" && !c.teamProfile
+        ? read(
+            db
+              .from("bia_test_posts")
+              .select("*")
+              .order("created", { ascending: false })
+              .order("id", { ascending: false })
+              .limit(30),
+          )
+        : Promise.resolve([]),
     "bia-public",
   );
-  if (manage && (c.plan !== "ADM" || c.teamProfile)) return null;
+  if (!manage || c.plan !== "ADM" || c.teamProfile) return null;
   if (resource.error)
-    return manage ? (
+    return (
       <p role="alert">
         Falha ao carregar as publicações.{" "}
         <button onClick={resource.retry}>Tentar novamente</button>
       </p>
-    ) : null;
-  if (!resource.value) return manage ? <Loading /> : null;
+    );
+  if (!resource.value) return <Loading />;
   const posts = resource.value.filter(
     (post: Row) => !removed.includes(post.id),
   );
-  if (!posts.length)
-    return manage ? <p>Nenhuma publicação de teste da Bia.</p> : null;
+  if (!posts.length) return <p>Nenhuma publicação de teste da Bia.</p>;
   return (
     <>
       {posts.map((post: Row) => (
-        <article className={manage ? "biaManagedPost" : "guide"} key={post.id}>
-          <div className="row">
-            <img src="/campo/bia.webp" alt="" loading="lazy" />
-            <div>
-              <b>Bia Reis</b>
-              <small>Personagem IA · Publicação de teste</small>
-            </div>
-          </div>
-          {manage ? null : post.media_kind === "video" ? (
-            <video
-              aria-label="Apresentação narrada da Bia (teste)"
-              src="/campo/bia-intro.mp4"
-              controls
-              playsInline
-              preload="none"
-              poster="/campo/bia.webp"
-            />
-          ) : (
-            <img
-              className="biaPostPhoto"
-              src="/campo/bia.webp"
-              alt="Bia Reis, personagem virtual do Jogador"
-              loading="lazy"
-            />
-          )}
-          <div className="guideText">
-            <p>{post.caption}</p>
-            {!manage && <BiaVoice text={post.caption} />}
-            <small>
-              {post.manual_test ? "Teste manual · " : ""}
-              {new Date(post.created).toLocaleString("pt-BR")}
-            </small>
-            {c.plan === "ADM" && (
-              <BiaDeleteButton
-                post={post}
-                onDeleted={() => {
-                  setRemoved((ids) => [...ids, post.id]);
-                  resource.retry();
-                }}
-              />
-            )}
-          </div>
-        </article>
+        <BiaPostCard
+          key={post.id}
+          post={post}
+          manage
+          onDeleted={() => {
+            setRemoved((ids) => [...ids, post.id]);
+            resource.retry();
+          }}
+        />
       ))}
     </>
   );
 }
 
-function Timeline({ list, pending, discover, following }: any) {
+type FeedEntry = { kind: "post" | "bia"; post: Row };
+function chronologicalFeed(
+  posts: Row[],
+  bia: Row[],
+  limit: number,
+): FeedEntry[] {
+  const entries: FeedEntry[] = [
+    ...posts.map((post) => ({ kind: "post" as const, post })),
+    ...bia.map((post) => ({ kind: "bia" as const, post })),
+  ];
+  return entries
+    .sort((a, b) => {
+      const diff =
+        (Date.parse(b.post.created) || 0) - (Date.parse(a.post.created) || 0);
+      return (
+        diff ||
+        (b.kind + ":" + b.post.id).localeCompare(a.kind + ":" + a.post.id)
+      );
+    })
+    .slice(0, limit);
+}
+
+function Timeline({
+  list,
+  pending,
+  discover,
+  onBiaDeleted,
+}: {
+  list: FeedEntry[];
+  pending: boolean;
+  discover: boolean;
+  onBiaDeleted: () => void;
+}) {
   const c = ctx();
   const items: React.ReactNode[] = [];
   const cards = [
@@ -3042,24 +3013,21 @@ function Timeline({ list, pending, discover, following }: any) {
     <Guide key="bia-tip" index={1} video={false} />,
   ].filter((x) => x.key !== "pro" || !c.me || (!c.mine && c.plan === "FREE"));
   let slot = 0;
-  let ordered: Row[] = list;
-  if (following) {
-    const videos = list.filter((p: Row) => p.video),
-      photos = list.filter((p: Row) => !p.video);
-    const first = list[0]?.video ? videos : photos,
-      second = first === videos ? photos : videos;
-    ordered = first
-      .flatMap((p: Row, i: number) => (second[i] ? [p, second[i]] : [p]))
-      .concat(second.slice(first.length));
-  }
-  ordered.forEach((p: Row, i: number) => {
-    items.push(<MediaFeed key={p.id} post={p} pending={pending} />);
-    if (discover && i === 0) items.push(<BiaTestFeed key="bia-test-posts" />);
-    if (discover && i % 3 === 0 && slot < cards.length)
+  list.forEach(({ kind, post }, i) => {
+    items.push(
+      kind === "bia" ? (
+        <BiaPostCard
+          key={"bia:" + post.id}
+          post={post}
+          onDeleted={onBiaDeleted}
+        />
+      ) : (
+        <MediaFeed key={"post:" + post.id} post={post} pending={pending} />
+      ),
+    );
+    if (discover && (i + 1) % 3 === 0 && slot < cards.length)
       items.push(cards[slot++]);
   });
-  if (discover && !list.length)
-    items.push(<BiaTestFeed key="bia-test-posts" />);
   if (discover && list.length < 10) items.push(...cards.slice(slot));
   return <>{items}</>;
 }
@@ -3072,6 +3040,7 @@ function Feed() {
     one = c.page === "post";
   const discover = !saved && !one && !following;
   const scope = [c.page, c.sub, following, c.uid].join();
+  const refreshTick = useFeedRefresh(!saved && !one);
   const followKeys =
     (saved
       ? c.saves?.map((x: Row) => x.post)
@@ -3079,12 +3048,19 @@ function Feed() {
         ? c.follows?.map((x: Row) => x.target)
         : []) || [];
   const resource = useRows(
-    [scope, c.revision, limit, [...followKeys].sort().join(",")].join(":"),
+    [
+      scope,
+      c.revision,
+      limit,
+      refreshTick,
+      [...followKeys].sort().join(","),
+    ].join(":"),
     async () => {
       let q = db
         .from("posts")
         .select("*,post_likes(*),post_comments(*)")
         .order("created", { ascending: false })
+        .order("id", { ascending: false })
         .limit(limit);
       if (one) q = q.eq("id", c.sub);
       if (saved || following) {
@@ -3111,7 +3087,20 @@ function Feed() {
           q = q.or(conditions.join(","));
         }
       }
-      return read(q);
+      const [posts, bia] = await Promise.all([
+        read(q),
+        discover
+          ? read(
+              db
+                .from("bia_test_posts")
+                .select("*")
+                .order("created", { ascending: false })
+                .order("id", { ascending: false })
+                .limit(limit),
+            ).catch(() => [])
+          : Promise.resolve([]),
+      ]);
+      return chronologicalFeed(posts || [], bia || [], limit);
     },
     scope,
   );
@@ -3185,7 +3174,7 @@ function Feed() {
           list={list}
           pending={resource.loading}
           discover={discover}
-          following={following}
+          onBiaDeleted={resource.retry}
         />
       ) : (
         <Empty
@@ -4820,7 +4809,7 @@ function BiaAdmin() {
   return (
     <section className="biaAdmin">
       <div className="row">
-        <img src="/campo/bia.webp" alt="" />
+        <img src={BIA_POSTER} alt="" />
         <div>
           <h2>Bia IA · Conteúdo de teste</h2>
           <small>Personagem virtual, sem conta real</small>
@@ -4898,7 +4887,11 @@ function BiaAdmin() {
             </label>
             <label>
               Mídia
-              <select aria-label="Mídia" value={media} onChange={(e) => setMedia(e.target.value)}>
+              <select
+                aria-label="Mídia"
+                value={media}
+                onChange={(e) => setMedia(e.target.value)}
+              >
                 <option value="photo">Foto da Bia</option>
                 <option value="video">Vídeo de apresentação da Bia</option>
               </select>
@@ -4960,7 +4953,7 @@ function BiaAdmin() {
             </summary>
             <article className="guide">
               <div className="row">
-                <img src="/campo/bia.webp" alt="" />
+                <img src={BIA_POSTER} alt="" />
                 <div>
                   <b>Bia Reis</b>
                   <small>Personagem IA · Publicação de teste</small>
@@ -4969,18 +4962,14 @@ function BiaAdmin() {
               {media === "video" ? (
                 <video
                   aria-label="Apresentação narrada da Bia (prévia)"
-                  src="/campo/bia-intro.mp4"
+                  src={BIA_INTRO}
                   controls
                   playsInline
                   preload="none"
-                  poster="/campo/bia.webp"
+                  poster={BIA_POSTER}
                 />
               ) : (
-                <img
-                  className="biaPostPhoto"
-                  src="/campo/bia.webp"
-                  alt="Bia Reis"
-                />
+                <img className="biaPostPhoto" src={BIA_POSTER} alt="Bia Reis" />
               )}
               <div className="guideText">
                 <p>

@@ -573,32 +573,29 @@ async function testBia(browser, root) {
     assert.equal(biaCfg.post_count, 1);
     await p.getByRole("button", { name: "Publicar teste agora" }).click();
     await p.getByText("Publicação de teste criada!").waitFor();
-    await normal.page.addInitScript(() => {
-      window.biaSpeechEvents = [];
-      Object.defineProperty(window, "SpeechSynthesisUtterance", {
-        value: function (text) {
-          this.text = text;
-        },
-      });
-      Object.defineProperty(window, "speechSynthesis", {
-        value: {
-          getVoices: () => [
-            { lang: "pt-BR", name: "Maria", localService: true },
-          ],
-          speak(u) {
-            window.biaSpeechEvents.push([
-              "speak",
-              u.text,
-              u.lang,
-              u.voice?.name,
-            ]);
-          },
-          cancel() {
-            window.biaSpeechEvents.push(["cancel"]);
-          },
-        },
-      });
-    });
+    const now = Date.now();
+    biaPosts[0].created = new Date(now - 1000).toISOString();
+    const fixturePosts = [
+      {
+        id: "feed-newer",
+        actor: ids.athlete,
+        caption: "Atleta mais recente",
+        created: new Date(now).toISOString(),
+        media: "newer.png",
+        post_likes: [],
+        post_comments: [],
+      },
+      {
+        id: "feed-older",
+        actor: ids.athlete,
+        caption: "Atleta mais antigo",
+        created: new Date(now - 2000).toISOString(),
+        media: "older.png",
+        post_likes: [],
+        post_comments: [],
+      },
+    ];
+    posts.push(...fixturePosts);
     await normal.page.goto(root);
     await normal.page
       .getByText("Teste da Bia no navegador", { exact: true })
@@ -643,26 +640,53 @@ async function testBia(browser, root) {
       assert.equal(dimensions.avatarHeight, 44);
     }
     await normal.page.setViewportSize({ width: 360, height: 800 });
-    await card.getByRole("button", { name: "Ouvir a Bia" }).click();
-    assert.deepEqual(
-      await normal.page.evaluate(() => window.biaSpeechEvents[0]),
-      ["speak", "Teste da Bia no navegador", "pt-BR", "Maria"],
+    assert.equal(
+      await normal.page.getByRole("button", { name: "Ouvir a Bia" }).count(),
+      0,
     );
-    await card.getByRole("button", { name: "Parar áudio da Bia" }).click();
-    await card.getByRole("button", { name: "Ouvir a Bia" }).click();
+    const ordered = await normal.page
+      .locator("[data-feed-created]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => ({
+          kind: node.dataset.feedKind,
+          time: Date.parse(node.dataset.feedCreated),
+        })),
+      );
+    assert.deepEqual(
+      ordered.map((p) => p.kind),
+      ["post", "bia", "post"],
+    );
+    assert(
+      ordered.every((p, i) => i === 0 || ordered[i - 1].time >= p.time),
+      "chronological order",
+    );
+    biaPosts[0].created = new Date(now + 2000).toISOString();
+    await normal.page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+    await normal.page.waitForFunction(
+      () =>
+        document
+          .querySelector("[data-feed-created]")
+          ?.getAttribute("data-feed-kind") === "bia",
+    );
+    assert.equal(
+      await normal.page
+        .locator("[data-feed-created]")
+        .first()
+        .getAttribute("data-feed-kind"),
+      "bia",
+    );
     await normal.page
       .getByRole("button", { name: "Seguindo", exact: true })
       .click();
-    assert.deepEqual(
-      await normal.page.evaluate(() => window.biaSpeechEvents.map((e) => e[0])),
-      ["speak", "cancel", "speak", "cancel"],
-    );
     assert.equal(
       await normal.page
         .getByText("Teste da Bia no navegador", { exact: true })
         .count(),
       0,
     );
+    posts.splice(0, posts.length);
     await normal.page.goto(root + "/painel");
     await normal.page
       .getByRole("button", { name: "Elenco", exact: true })
@@ -679,9 +703,20 @@ async function testBia(browser, root) {
     await p.getByLabel("Mídia", { exact: true }).selectOption("video");
     await p.getByText("Exemplo de texto aleatório", { exact: true }).click();
     const intro = p.getByLabel("Apresentação narrada da Bia (prévia)");
-    assert.equal(await intro.getAttribute("src"), "/campo/bia-intro.mp4");
-    assert.equal(await intro.getAttribute("poster"), "/campo/bia.webp");
-    assert.equal(await intro.evaluate((video) => video.controls && !video.autoplay && !video.muted), true);
+    assert.equal(
+      await intro.getAttribute("src"),
+      "/campo/bia-intro.mp4?v=20261226",
+    );
+    assert.equal(
+      await intro.getAttribute("poster"),
+      "/campo/bia.webp?v=20261226",
+    );
+    assert.equal(
+      await intro.evaluate(
+        (video) => video.controls && !video.autoplay && !video.muted,
+      ),
+      true,
+    );
     const introResponse = await p.request.get(root + "/campo/bia-intro.mp4");
     assert.equal(introResponse.status(), 200);
     assert.match(introResponse.headers()["content-type"], /video\/mp4/);
