@@ -149,6 +149,37 @@ export async function sendPush(device, cfg, fetcher = fetch) {
   if (res.status === 404 || res.status === 410) return "expired";
   return res.ok ? "sent" : "retry";
 }
+// pg_net persists request headers. A bounded HMAC authorizes only a dispatch,
+// not the private queue RPCs, and never reveals the long-lived Vault secret.
+export async function authorizedDispatch(request, secret, now = Date.now()) {
+  const minute = request.headers.get("x-jogador-minute");
+  const signature = request.headers.get("x-jogador-signature");
+  if (
+    !minute ||
+    !/^[1-9][0-9]{0,11}$/.test(minute) ||
+    !signature ||
+    !/^[0-9a-f]{64}$/.test(signature) ||
+    !/^[0-9a-f]{64}$/.test(secret || "")
+  )
+    return false;
+  const current = Math.floor(now / 60000);
+  if (Number(minute) !== current && Number(minute) !== current - 1)
+    return false;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    bytes(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"],
+  );
+  // WebCrypto's HMAC verification avoids comparing user-controlled hex strings.
+  return crypto.subtle.verify(
+    "HMAC",
+    key,
+    new Uint8Array(Buffer.from(signature, "hex")),
+    bytes(minute),
+  );
+}
 export async function servePush(
   request,
   env,
@@ -159,21 +190,22 @@ export async function servePush(
     !env.VAPID_PUBLIC_KEY ||
     !env.VAPID_PRIVATE_JWK ||
     !env.VAPID_CONTACT ||
-    !env.PUSH_CRON_SECRET ||
-    !env.SUPABASE_SECRET_KEY
+    !/^[0-9a-f]{64}$/.test(env.PUSH_CRON_SECRET || "")
   )
     return json({ enabled: false }, request.method === "GET" ? 200 : 503);
   if (request.method === "GET")
     return json({ enabled: true, key: env.VAPID_PUBLIC_KEY });
   if (request.method !== "POST") return json({ error: "Método inválido" }, 405);
-  if (request.headers.get("authorization") !== "Bearer " + env.PUSH_CRON_SECRET)
+  if (!(await authorizedDispatch(request, env.PUSH_CRON_SECRET)))
     return json({ error: "Não autorizado" }, 401);
   const db = dbFactory(
     "https://zierjtacgmampicregxt.supabase.co",
-    env.SUPABASE_SECRET_KEY,
+    "sb_publishable_GBXcmwfJeOyagx06g221dQ_FS6D-XzQ",
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
-  const { data, error } = await db.rpc("push_claim");
+  const { data, error } = await db.rpc("push_claim_worker", {
+    worker_token: env.PUSH_CRON_SECRET,
+  });
   if (error) return json({ error: "Fila indisponível" }, 503);
   let count = 0,
     failed = 0;
@@ -183,7 +215,8 @@ export async function servePush(
       try {
         outcome = await send(d, env);
       } catch {}
-      const result = await db.rpc("push_finish", {
+      const result = await db.rpc("push_finish_worker", {
+        worker_token: env.PUSH_CRON_SECRET,
         device_id: d.id,
         token: d.lease_id,
         claimed_generation: d.generation,

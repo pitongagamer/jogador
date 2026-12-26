@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { servePush, sendPush, validEndpoint } from "./server/push.mjs";
+import {
+  authorizedDispatch,
+  servePush,
+  sendPush,
+  validEndpoint,
+} from "./server/push.mjs";
 const db = new PGlite();
 await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create function auth.uid() returns uuid language sql as $$ select current_setting('app.uid')::uuid $$;grant usage on schema auth to authenticated;
-create schema jogador;create table public.profiles(id uuid primary key);create table public.notifications(target uuid not null); `);
+create schema vault;create table vault.decrypted_secrets(name text,decrypted_secret text);create schema jogador;create table public.profiles(id uuid primary key);create table public.notifications(target uuid not null); `);
 await db.exec(fs.readFileSync("supabase/008_push_notifications.sql", "utf8"));
+await db.exec(fs.readFileSync("supabase/009_push_least_privilege.sql", "utf8"));
+const workerToken = "a".repeat(64);
 const one = crypto.randomUUID(),
   two = crypto.randomUUID(),
   endpoint = "https://fcm.googleapis.com/fcm/send/abc",
@@ -46,26 +53,56 @@ await assert.rejects(
 await sql("select push_device('remove',$1)", [endpoint]);
 await db.exec("reset role");
 await sql("insert into notifications values($1),($1),($2)", [one, two]);
-await db.exec("set role service_role");
-const [item] = await sql("select * from push_claim()");
+await db.exec("set role anon");
+await assert.rejects(sql("select * from push_claim()"));
+await assert.rejects(sql("select * from push_claim_worker($1)", [workerToken]));
+await db.exec("reset role");
+await sql(
+  "insert into vault.decrypted_secrets values('jogador_push_cron',$1)",
+  [workerToken],
+);
+await db.exec("set role anon");
+await assert.rejects(
+  sql("select * from push_claim_worker($1)", ["b".repeat(64)]),
+);
+await assert.rejects(sql("select * from push_claim_worker(null)"));
+await assert.rejects(sql("select * from jogador.push_devices"));
+await assert.rejects(sql("select * from vault.decrypted_secrets"));
+const [item] = await sql("select * from push_claim_worker($1)", [workerToken]);
 assert.equal(item.endpoint, endpoint);
-assert.equal((await sql("select * from push_claim()")).length, 0);
+assert.equal(
+  (await sql("select * from push_claim_worker($1)", [workerToken])).length,
+  0,
+);
 await db.exec("reset role");
 await sql("insert into notifications values($1)", [one]);
-await db.exec("set role service_role");
-await sql("select push_finish($1,$2,$3,'sent')", [
+await db.exec("set role anon");
+await assert.rejects(
+  sql("select push_finish_worker($1,$2,$3,$4,'sent')", [
+    "b".repeat(64),
+    item.id,
+    item.lease_id,
+    item.generation,
+  ]),
+);
+await sql("select push_finish_worker($1,$2,$3,$4,'sent')", [
+  workerToken,
   item.id,
   item.lease_id,
   item.generation,
 ]);
-const [next] = await sql("select * from push_claim()");
+const [next] = await sql("select * from push_claim_worker($1)", [workerToken]);
 assert.equal(next.id, item.id);
-await sql("select push_finish($1,$2,$3,'retry')", [
+await sql("select push_finish_worker($1,$2,$3,$4,'retry')", [
+  workerToken,
   next.id,
   next.lease_id,
   next.generation,
 ]);
-assert.equal((await sql("select * from push_claim()")).length, 0);
+assert.equal(
+  (await sql("select * from push_claim_worker($1)", [workerToken])).length,
+  0,
+);
 await login(one);
 await sql("select push_device('remove',$1)", [endpoint]);
 await db.exec("reset role");
@@ -91,8 +128,7 @@ const env = {
     await crypto.subtle.exportKey("raw", keypair.publicKey),
   ),
   VAPID_CONTACT: "mailto:owner@example.test",
-  PUSH_CRON_SECRET: "fixture",
-  SUPABASE_SECRET_KEY: "fixture",
+  PUSH_CRON_SECRET: workerToken,
 };
 const device = {
   endpoint,
@@ -133,15 +169,106 @@ assert.equal(
   ).status,
   401,
 );
-let finished;
-const rest = () => ({
-  rpc: async (op, args) =>
-    op === "push_claim" ? { data: [device] } : ((finished = args), {}),
+const hmacKey = await crypto.subtle.importKey(
+  "raw",
+  new TextEncoder().encode(workerToken),
+  { name: "HMAC", hash: "SHA-256" },
+  false,
+  ["sign"],
+);
+const signedHeaders = async (minute) => ({
+  "X-Jogador-Minute": String(minute),
+  "X-Jogador-Signature": Buffer.from(
+    await crypto.subtle.sign(
+      "HMAC",
+      hmacKey,
+      new TextEncoder().encode(String(minute)),
+    ),
+  ).toString("hex"),
 });
+const now = Date.now(),
+  minute = Math.floor(now / 60000);
+const createDispatch = (headers) =>
+  new Request("https://app.test/api/push", { method: "POST", headers });
+const signed = await signedHeaders(minute);
+assert.equal(
+  await authorizedDispatch(createDispatch(signed), workerToken, now),
+  true,
+);
+assert.equal(
+  await authorizedDispatch(
+    createDispatch(await signedHeaders(minute - 1)),
+    workerToken,
+    now,
+  ),
+  true,
+);
+assert.equal(
+  await authorizedDispatch(
+    createDispatch(await signedHeaders(minute - 2)),
+    workerToken,
+    now,
+  ),
+  false,
+);
+assert.equal(
+  await authorizedDispatch(
+    createDispatch(await signedHeaders(minute + 1)),
+    workerToken,
+    now,
+  ),
+  false,
+);
+assert.equal(
+  await authorizedDispatch(createDispatch(signed), workerToken, now + 120000),
+  false,
+);
+assert.equal(
+  await authorizedDispatch(
+    createDispatch({ ...signed, "X-Jogador-Signature": "0".repeat(64) }),
+    workerToken,
+    now,
+  ),
+  false,
+);
+assert.equal(
+  await authorizedDispatch(
+    createDispatch({ ...signed, "X-Jogador-Minute": String(minute - 1) }),
+    workerToken,
+    now,
+  ),
+  false,
+);
+assert.equal(
+  await authorizedDispatch(
+    createDispatch({ authorization: "Bearer " + workerToken }),
+    workerToken,
+    now,
+  ),
+  false,
+);
+let finished,
+  claimed = false;
+const rest = (url, key) => {
+  assert.match(key, /^sb_publishable_/);
+  return {
+    rpc: async (op, args) => {
+      assert.equal(args.worker_token, workerToken);
+      if (op === "push_claim_worker") {
+        if (claimed) return { data: [] };
+        claimed = true;
+        return { data: [device] };
+      }
+      assert.equal(op, "push_finish_worker");
+      finished = args;
+      return {};
+    },
+  };
+};
 const result = await servePush(
   new Request("https://app.test/api/push", {
     method: "POST",
-    headers: { authorization: "Bearer fixture" },
+    headers: signed,
   }),
   env,
   rest,
@@ -149,7 +276,34 @@ const result = await servePush(
 );
 assert.equal(result.status, 200);
 assert.equal(finished.outcome, "sent");
+const replay = await servePush(createDispatch(signed), env, rest, async () => {
+  throw Error("already delivered");
+});
+assert.deepEqual(await replay.json(), { processed: 0, failed: 0 });
+const rejectRpc = () => {
+  throw Error("Unauthorized request touched queue");
+};
+assert.equal(
+  (
+    await servePush(
+      createDispatch(await signedHeaders(minute - 2)),
+      env,
+      rejectRpc,
+    )
+  ).status,
+  401,
+);
+assert.equal(
+  (
+    await servePush(
+      createDispatch({ ...signed, "X-Jogador-Signature": "0".repeat(64) }),
+      env,
+      rejectRpc,
+    )
+  ).status,
+  401,
+);
 console.log(
-  "OK: push auth, RLS, opt-in, queue deduplication/lease/retry, VAPID delivery mocked; no push sent",
+  "OK: push dedicated worker token auth, RLS, opt-in, queue deduplication/lease/retry, VAPID delivery mocked; no push sent",
 );
 await db.close();
