@@ -1970,7 +1970,7 @@ section.opportunityCard {
   height: 44px;
   border-radius: 50%;
   object-fit: cover;
-  object-position: 50% 26%;
+  object-position: 50% 20%;
 }
 .guide small {
   display: block;
@@ -2177,6 +2177,7 @@ section.socialProfile {
   width: 60px;
   height: 60px;
   object-fit: cover;
+  object-position: 50% 20%;
   border-radius: 50%;
 }
 .biaAdmin form {
@@ -2288,6 +2289,7 @@ section.socialProfile {
   height: 36px;
   border-radius: 50%;
   object-fit: cover;
+  object-position: 50% 20%;
 }
 
 .marketLock {

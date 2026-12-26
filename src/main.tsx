@@ -2990,10 +2990,9 @@ function BiaTestFeed({
           </div>
           {manage ? null : post.media_kind === "video" ? (
             <video
-              aria-label="Vídeo da Bia (teste)"
-              src="/campo/bia.mp4"
+              aria-label="Apresentação narrada da Bia (teste)"
+              src="/campo/bia-intro.mp4"
               controls
-              muted
               playsInline
               preload="none"
               poster="/campo/bia.webp"
@@ -4899,9 +4898,9 @@ function BiaAdmin() {
             </label>
             <label>
               Mídia
-              <select value={media} onChange={(e) => setMedia(e.target.value)}>
+              <select aria-label="Mídia" value={media} onChange={(e) => setMedia(e.target.value)}>
                 <option value="photo">Foto da Bia</option>
-                <option value="video">Vídeo tutorial da Bia</option>
+                <option value="video">Vídeo de apresentação da Bia</option>
               </select>
             </label>
             <label className="row">
@@ -4969,9 +4968,9 @@ function BiaAdmin() {
               </div>
               {media === "video" ? (
                 <video
-                  src="/campo/bia.mp4"
+                  aria-label="Apresentação narrada da Bia (prévia)"
+                  src="/campo/bia-intro.mp4"
                   controls
-                  muted
                   playsInline
                   preload="none"
                   poster="/campo/bia.webp"

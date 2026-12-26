@@ -676,6 +676,15 @@ async function testBia(browser, root) {
     await p.getByRole("button", { name: "Pausar campanha" }).click();
     await p.getByText("Campanha pausada.").waitFor();
     await p.getByLabel("Texto aleatório, sem repetir").check();
+    await p.getByLabel("Mídia", { exact: true }).selectOption("video");
+    await p.getByText("Exemplo de texto aleatório", { exact: true }).click();
+    const intro = p.getByLabel("Apresentação narrada da Bia (prévia)");
+    assert.equal(await intro.getAttribute("src"), "/campo/bia-intro.mp4");
+    assert.equal(await intro.getAttribute("poster"), "/campo/bia.webp");
+    assert.equal(await intro.evaluate((video) => video.controls && !video.autoplay && !video.muted), true);
+    const introResponse = await p.request.get(root + "/campo/bia-intro.mp4");
+    assert.equal(introResponse.status(), 200);
+    assert.match(introResponse.headers()["content-type"], /video\/mp4/);
     await p.getByLabel("Quantidade de publicações").fill("4");
     await p.getByLabel("Unidade do intervalo").selectOption("minutes");
     await p.getByLabel("Intervalo", { exact: true }).fill("5");
@@ -684,6 +693,7 @@ async function testBia(browser, root) {
     assert.equal(biaCfg.post_count, 4);
     assert.equal(biaCfg.interval_minutes, 5);
     assert.equal(biaCfg.random_text, true);
+    assert.equal(biaCfg.media_kind, "video");
     assert.equal(biaCfg.enabled, false);
     await p.getByRole("button", { name: "Publicar teste agora" }).click();
     await p.getByText("Publicação de teste criada!").waitFor();
