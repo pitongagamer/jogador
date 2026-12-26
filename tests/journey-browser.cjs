@@ -109,7 +109,16 @@ function fakeSession(id) {
     user,
   };
 }
-async function contextFor(browser, id) {
+const biaPosts = [];
+let biaCfg = {
+  enabled: false,
+  interval_hours: 24,
+  captions: ["Teste inicial"],
+  media_kind: "photo",
+  next_run: null,
+  last_run: null,
+};
+async function contextFor(browser, id, plan = "FREE") {
   const page = await browser.newPage({
     viewport: { width: 360, height: 800 },
     isMobile: true,
@@ -165,7 +174,35 @@ async function contextFor(browser, id) {
         uploads.push(url.pathname);
         return reply({ Key: url.pathname.split("/storage/v1/object/")[1] });
       }
-      if (table === "my_plan") return reply("FREE");
+      if (table === "my_plan") return reply(plan);
+      if (table === "bia_test_posts") return reply(biaPosts);
+      if (table === "bia_admin" && plan === "ADM") {
+        const args = req.postDataJSON();
+        if (args.p_action === "save")
+          biaCfg = {
+            ...biaCfg,
+            enabled: args.p_enabled,
+            interval_hours: args.p_interval_hours,
+            captions: args.p_captions,
+            media_kind: args.p_media_kind,
+            next_run: args.p_enabled
+              ? new Date(Date.now() + 3600000).toISOString()
+              : null,
+          };
+        if (args.p_action === "publish")
+          biaPosts.push({
+            id: "test-bia",
+            caption: biaCfg.captions[0],
+            media_kind: biaCfg.media_kind,
+            created: new Date().toISOString(),
+          });
+        if (args.p_action === "clear") {
+          biaPosts.length = 0;
+          biaCfg.enabled = false;
+          biaCfg.next_run = null;
+        }
+        return reply(biaCfg);
+      }
       if (table === "agreed_fees") {
         dealReads.push(id);
         const filter = url.searchParams.get("membership");
@@ -348,6 +385,15 @@ async function testClips(browser, root) {
     await p.touchscreen.tap(140, 330);
     await p.touchscreen.tap(140, 330);
     await p.waitForTimeout(500);
+    await d.getByRole("button", { name: "Reagir com emoji" }).click();
+    const picker = await d
+      .getByRole("group", { name: "Escolha sua reação" })
+      .boundingBox();
+    assert(
+      picker.x >= 0 && picker.x + picker.width <= 360,
+      "clip emoji menu inside viewport",
+    );
+    await d.getByRole("button", { name: "Reagir com emoji" }).click();
     await d.getByLabel("Comentários", { exact: true }).click();
     await d.getByPlaceholder("Comente o lance").waitFor();
     await d.getByLabel("Fechar comentários").click();
@@ -362,6 +408,69 @@ async function testClips(browser, root) {
     await p.close();
   }
 }
+async function testBia(browser, root) {
+  const adm = await contextFor(browser, ids.captain, "ADM");
+  const p = adm.page;
+  const normal = await contextFor(browser, ids.captain);
+  try {
+    await p.goto(root + "/painel");
+    await p.getByRole("button", { name: "Bia IA", exact: true }).click();
+    await p
+      .getByRole("heading", { name: "Bia IA · Conteúdo de teste" })
+      .waitFor();
+    await p.getByLabel("Ativar postagem automática").check();
+    await p.getByLabel("Intervalo (horas)").fill("4");
+    await p
+      .getByLabel("Legendas (uma por linha, máximo 12)")
+      .fill("Teste da Bia no navegador");
+    await p.getByRole("button", { name: "Salvar configuração" }).click();
+    await p.getByText("Configuração salva.").waitFor();
+    assert.equal(biaCfg.interval_hours, 4);
+    await p.getByRole("button", { name: "Publicar teste agora" }).click();
+    await p.getByText("Publicação de teste criada!").waitFor();
+    await normal.page.goto(root);
+    await normal.page
+      .getByText("Teste da Bia no navegador", { exact: true })
+      .waitFor();
+    await normal.page
+      .getByText("Personagem IA · Publicação de teste")
+      .waitFor();
+    await normal.page
+      .getByRole("button", { name: "Seguindo", exact: true })
+      .click();
+    assert.equal(
+      await normal.page
+        .getByText("Teste da Bia no navegador", { exact: true })
+        .count(),
+      0,
+    );
+    await normal.page.goto(root + "/painel");
+    await normal.page
+      .getByRole("button", { name: "Elenco", exact: true })
+      .waitFor();
+    assert.equal(
+      await normal.page
+        .getByRole("button", { name: "Bia IA", exact: true })
+        .count(),
+      0,
+    );
+    await p.getByRole("button", { name: "Limpar testes" }).click();
+    await p.getByRole("button", { name: "Confirmar limpeza" }).click();
+    await p
+      .getByText("Testes da Bia apagados e automação desativada.")
+      .waitFor();
+    assert.equal(biaPosts.length, 0);
+    assert.equal(biaCfg.enabled, false);
+    assert.deepEqual(adm.errors, []);
+    assert.deepEqual(normal.errors, []);
+    console.log(
+      "OK: mobile ADM Bia save, publish, test label, following excluded, non-admin hidden, clear confirmation",
+    );
+  } finally {
+    await p.close();
+    await normal.page.close();
+  }
+}
 (async () => {
   const launch = {};
   if (process.env.JOGADOR_TEST_CHROMIUM)
@@ -371,6 +480,7 @@ async function testClips(browser, root) {
   const browser = await chromium.launch(launch);
   const root = process.env.JOGADOR_TEST_URL || "http://127.0.0.1:4173";
   try {
+    await testBia(browser, root);
     await testClips(browser, root);
     const cap = await contextFor(browser, ids.captain);
     const p = cap.page;

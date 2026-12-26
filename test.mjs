@@ -10,6 +10,9 @@ try {
   await db.exec(fs.readFileSync("supabase/003_social.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/004_team_social.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/005_recruitment_guard.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/006_bia_automation.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/007_post_reactions.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/008_push_notifications.sql", "utf8"));
 } catch (e) {
   console.error(e.message, e.position);
   process.exit(1);
@@ -327,3 +330,202 @@ assert.equal(
   1,
 );
 console.log("OK: seguidores dos times e controle de exclusão");
+
+// Bia: virtual demo cards remain completely separate from real posts and profiles.
+await login(users[1]);
+await assert.rejects(sql("select public.bia_admin()"));
+await assert.rejects(sql("select jogador.bia_publish_due()"));
+await assert.rejects(
+  sql(
+    "insert into public.bia_test_posts(caption,media_kind) values('forged','photo')",
+  ),
+);
+await login(users[0]);
+assert.equal(
+  (await sql("select public.bia_admin() as cfg"))[0].cfg.enabled,
+  false,
+);
+await assert.rejects(
+  sql("select public.bia_admin('save',true,0,array['Invalid'],'photo')"),
+);
+await sql(
+  "select public.bia_admin('save',true,2,array['Treino','Ficha'],'photo')",
+);
+await db.exec("reset role");
+const trueNext = (await sql("select next_run from jogador.bia_settings"))[0]
+  .next_run;
+assert.equal(
+  (
+    await sql(
+      "select jogador.bia_publish_due($1::timestamptz - interval '1 minute') as ran",
+      [trueNext],
+    )
+  )[0].ran,
+  false,
+);
+assert.equal(
+  (
+    await sql("select jogador.bia_publish_due($1::timestamptz) as ran", [
+      trueNext,
+    ])
+  )[0].ran,
+  true,
+);
+assert.equal(
+  (
+    await sql("select jogador.bia_publish_due($1::timestamptz) as ran", [
+      trueNext,
+    ])
+  )[0].ran,
+  false,
+);
+await login(users[0]);
+await sql("select public.bia_admin('publish')");
+await sql(
+  "select public.bia_admin('save',false,2,array['Treino','Ficha'],'photo')",
+);
+await db.exec("reset role");
+assert.equal(
+  (
+    await sql("select jogador.bia_publish_due(now()+interval '1 day') as ran")
+  )[0].ran,
+  false,
+);
+await db.exec("set role anon");
+assert.deepEqual(
+  (await sql("select caption from public.bia_test_posts"))
+    .map((x) => x.caption)
+    .sort(),
+  ["Ficha", "Treino"],
+);
+await assert.rejects(sql("select public.bia_admin()"));
+await login(users[0]);
+await sql("select public.bia_admin('clear')");
+assert.equal((await sql("select * from public.bia_test_posts")).length, 0);
+assert.equal(
+  (await sql("select public.bia_admin() as cfg"))[0].cfg.enabled,
+  false,
+);
+console.log(
+  "OK: Bia separada de contas e posts; ADM, agendamento, rotação, deduplicação e pausa",
+);
+
+// Legacy likes are hearts; one reaction per real publication; changes notify once.
+await login(users[0]);
+await sql("select push_device('register',$1,$2,$3)", [
+  "https://fcm.googleapis.com/fcm/send/integrated",
+  "A".repeat(87),
+  "B".repeat(22),
+]);
+await login(users[1]);
+await sql("insert into public.post_likes(actor,post) values($1,$2)", [
+  users[1],
+  personal,
+]);
+assert.equal(
+  (
+    await sql("select kind from public.post_likes where actor=$1 and post=$2", [
+      users[1],
+      personal,
+    ])
+  )[0].kind,
+  "heart",
+);
+await assert.rejects(
+  sql("insert into public.post_likes(actor,post,kind) values($1,$2,'fire')", [
+    users[1],
+    personal,
+  ]),
+);
+await assert.rejects(
+  sql(
+    "update public.post_likes set kind='invalid' where actor=$1 and post=$2",
+    [users[1], personal],
+  ),
+);
+await sql(
+  "update public.post_likes set kind='fire' where actor=$1 and post=$2",
+  [users[1], personal],
+);
+await sql(
+  "update public.post_likes set kind='fire' where actor=$1 and post=$2",
+  [users[1], personal],
+);
+await login(users[2]);
+assert.equal(
+  (
+    await sql(
+      "update public.post_likes set kind='clap' where actor=$1 and post=$2 returning kind",
+      [users[1], personal],
+    )
+  ).length,
+  0,
+);
+await assert.rejects(
+  sql("insert into public.post_likes(actor,post,kind) values($1,$2,'wow')", [
+    users[1],
+    personal,
+  ]),
+);
+await sql(
+  "insert into public.post_likes(actor,post,kind) values($1,$2,'clap')",
+  [users[2], personal],
+);
+await login(users[0]);
+assert.equal(
+  (
+    await sql(
+      "select count(*)::int n from public.notifications where target=$1 and path=$2",
+      [users[0], "/post/" + personal],
+    )
+  )[0].n,
+  3,
+);
+await sql(
+  "insert into public.post_likes(actor,post,kind) values($1,$2,'football')",
+  [users[0], personal],
+);
+assert.equal(
+  (
+    await sql(
+      "select count(*)::int n from public.notifications where target=$1 and path=$2",
+      [users[0], "/post/" + personal],
+    )
+  )[0].n,
+  3,
+);
+await login(users[1]);
+await sql("delete from public.post_likes where actor=$1 and post=$2", [
+  users[1],
+  personal,
+]);
+await login(users[0]);
+assert.deepEqual(
+  await sql(
+    "select kind,count(*)::int n from public.post_likes where post=$1 group by kind order by kind",
+    [personal],
+  ),
+  [
+    { kind: "clap", n: 1 },
+    { kind: "football", n: 1 },
+  ],
+);
+console.log(
+  "OK: reações, legado coração, RLS, unicidade, remoção, notificação sem duplicação e auto-notificação bloqueada",
+);
+
+// Exactly the three existing reaction notices produce a single coalesced device signal.
+await db.exec("reset role;set role service_role");
+const [push] = await sql("select * from push_claim()");
+assert.equal(Number(push.generation), 3);
+assert.equal((await sql("select * from push_claim()")).length, 0);
+await sql("select push_finish($1,$2,$3,'sent')", [
+  push.id,
+  push.lease_id,
+  push.generation,
+]);
+assert.equal((await sql("select * from push_claim()")).length, 0);
+console.log(
+  "OK: integrated emoji to push queue, no duplicate signal or self alerts",
+);
+await db.close();

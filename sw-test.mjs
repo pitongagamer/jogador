@@ -127,3 +127,16 @@ assert.equal(shell.url, origin + "/offline.html");
 console.log(
   "OK: PWA cache bounded, obsolete caches cleared, private/API bypassed, offline shell and network fallback",
 );
+let notice,opened;
+self.registration={showNotification:async(title,options)=>{notice={title,options};}};
+await life("push");
+assert.equal(notice.title,"Jogador");
+assert.equal(notice.options.data.path,"/avisos");
+assert.match(notice.options.body,/novas interações/);
+self.clients.matchAll=async()=>[];
+self.clients.openWindow=async(path)=>{opened=path};
+let click;
+listeners.get("notificationclick")({notification:{close(){}},waitUntil(p){click=p}});
+await click;
+assert.equal(opened,"/avisos");
+console.log("OK: generic push notification and safe navigation");
